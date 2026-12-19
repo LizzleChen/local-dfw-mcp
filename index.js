@@ -67,12 +67,15 @@ const OUTPUT_SCHEMAS = Object.freeze({
 
 const SERVER_INSTRUCTIONS = `${ATTRIBUTION_TEXT}
 
-This MCP exposes official City of Dallas + Dallas/Tarrant/Collin/Denton County
-datasets for the DFW metroplex. Inspired by local-austin-mcp (Apache-2.0).
+This MCP exposes official city (Dallas, Fort Worth, Arlington, McKinney,
+Denton, plus select city event calendars), Dallas/Tarrant/Collin/Denton County,
+state, and federal datasets for the DFW metroplex. Inspired by
+local-austin-mcp (Apache-2.0).
 
 ROUTING:
-  - There is no composed "property_360" tool yet (that arrives in v0.2). For an
-    address-centric question, call the relevant individual tool(s) directly:
+  - There is no composed "around this address" report tool, and none is
+    planned. For an address-centric question, call the relevant individual
+    tool(s) directly (dfw_district_lookup first when jurisdiction matters):
     flood zone -> dfw_fema_flood; water/sewer provider -> dfw_utility_providers;
     council district / county / ISD -> dfw_district_lookup; 311 requests ->
     dfw_311; police incidents -> dfw_crime; building/development permits ->

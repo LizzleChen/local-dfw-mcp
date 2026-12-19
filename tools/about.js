@@ -62,7 +62,8 @@ export const aboutTool = {
       `Fort Worth's, McKinney's, and Arlington's are shipped instead. ` +
       `Irving's permit/code/crime/events feeds froze 2025-02-28 (residential/` +
       `code/police) or are bot-blocked (events) and are also not shipped. ` +
-      `\`dfw_property_360\` is not yet built.\n\n` +
+      `There is no composed "around this address" report tool; call the ` +
+      `individual tools directly.\n\n` +
       `## Disclaimers\n\n` +
       `- \`dfw_crime\`, \`dfw_code_cases\`, and \`dfw_appraisal\` are **not ` +
       `consumer reports** and must not be used for tenant, employment, or ` +

@@ -173,4 +173,5 @@ reasoning.
   events are not).
 - **Frisco city portal (permits/code/crime)**: not yet built (Frisco is
   covered today only by its `dfw_events` calendar).
-- **Composed `dfw_property_360`**: still to come.
+- **Composed `dfw_property_360`**: parked (owner decision, 2026-07-14) — not
+  planned. Address questions are answered by calling the individual tools.

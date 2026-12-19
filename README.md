@@ -122,7 +122,7 @@ nothing.
   Irving's entire open-data pipeline (permits, code violations, police
   incidents, events) froze around 2025-02-28 or is bot-blocked, so it isn't
   wired either. Also pending: suburb portals beyond Fort Worth/McKinney/
-  Arlington/Denton/Dallas, and the composed `dfw_property_360`. Details in
+  Arlington/Denton/Dallas. Details in
   [resources/datasets-index.md](resources/datasets-index.md).
 - **Verify at the source.** Every response carries a `source_url` to the
   official record.
