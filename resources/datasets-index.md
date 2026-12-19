@@ -15,7 +15,11 @@ and TxDOT projects were all current to within 1–6 days; TxDOT AADT's latest
 count year is 2025. **Exception:** Dallas ROW closures (`xd3q-ipis` /
 `bw6g-a3ur`) stopped at `createddate` 2026-11-10 (rows last refreshed
 2026-11-19) after ~1,000+ permits/month. `dfw_traffic` now flags that lag in
-`notes`. Irving permits are still frozen at 2025-02-28. The TxGIO StratMap
+`notes`. **Resolved same day:** the ArcGIS originals of those two datasets
+(`ROW/FeatureServer/0,1` on the Dallas AGOL org) were current to 2026-12-16,
+so `dfw_traffic` now reads them instead, plus the Dallas Traffic Control
+Permits layers (current to 2026-12-18). Also found that day: Dallas building
+permits (`e7gq-4sah`) revived — now wired into `dfw_permits`. Irving permits are still frozen at 2025-02-28. The TxGIO StratMap
 parcels host (`dfw_appraisal`) returned HTTP 500 server-wide that day.
 
 ## Shipped (verified)
@@ -34,7 +38,7 @@ parcels host (`dfw_appraisal`) returned HTTP 500 server-wide that day.
 | `dfw_events` (tier 1) | CivicPlus calendar RSS (`/RSSFeed.aspx?ModID=58&CID=All-calendar.xml`) | `dallasparks.org` (Dallas Parks & Rec — **no citywide Dallas feed exists**), `garlandtx.gov`, `friscotexas.gov`, `cityofmesquite.com` | All four verified live 2026-07-07 (HTTP 200; 10-105 KB; populated `calendarEvent:*` tags, stable `Calendar.aspx?EID=` links). Probed and rejected: Irving (redirect → 403), Plano (different CMS), Fort Worth + Arlington (bot-block 403). CMS feeds churn — all four are in `dfw_health`. |
 | `dfw_events` (tier 2) | Ticketmaster Discovery API | `app.ticketmaster.com/discovery/v2/events.json`, DMA 222 (Dallas-Fort Worth) | Optional `DFW_TICKETMASTER_API_KEY` (free, 5000 calls/day / 5 rps); keyless installs get city calendars + a hint. Every event links its ticketmaster.com page (attribution). Commercial ToS: personal/non-resale API use — re-read terms before any hosted redistribution. |
 | `dfw_traffic` (incidents) | City of Fort Worth Open Data (ArcGIS) | `CFW_Current_Traffic_Accidents/FeatureServer/0` (services5.arcgis.com/3ddLCBXe1bRt7mzj) | Live-verified 2026-07-08: `UpdateTime` matched same-day; small rolling table (4 active records at verification time). Fort Worth only. |
-| `dfw_traffic` (closures) | Dallas Open Data (Socrata) + City of Arlington Open Data (ArcGIS, on-prem, v0.3) | `xd3q-ipis` (line/block-range ROW permits), `bw6g-a3ur` (point/address ROW permits); `OD_Transportation/MapServer/9` ("ROW Permits Issued", gis2.arlingtontx.gov) | Live-verified 2026-07-08 (Dallas) / 2026-07-15 (Arlington): Dallas both return current (2026) `createddate` rows; Arlington 23,971 rows, max `UpdatedInGIS` 2026-07-15 (turned out to be a batch-sync timestamp, not per-record — see detail below). Dallas + Arlington, merged and labeled by `city`. See detail below — Dallas's IDs are NOT the plan doc's original ones. |
+| `dfw_traffic` (closures) | City of Dallas (ArcGIS, AGOL org `rwnOSbfKSwyTBcwN`, since 2026-12-19; was Socrata) + City of Arlington Open Data (ArcGIS, on-prem, v0.3) | Dallas: `ROW/FeatureServer/1` (line ROW permits), `ROW/FeatureServer/0` (point ROW permits), `Traffic_Control_Permits/FeatureServer/0,1` (lane closures, issued only); formerly Socrata `xd3q-ipis` / `bw6g-a3ur` (stalled 2026-11-10). Arlington: `OD_Transportation/MapServer/9` ("ROW Permits Issued", gis2.arlingtontx.gov) | Live-verified 2026-07-08 (Dallas) / 2026-07-15 (Arlington): Dallas both return current (2026) `createddate` rows; Arlington 23,971 rows, max `UpdatedInGIS` 2026-07-15 (turned out to be a batch-sync timestamp, not per-record — see detail below). Dallas + Arlington, merged and labeled by `city`. See detail below — Dallas's IDs are NOT the plan doc's original ones. |
 | `dfw_traffic` (counts) | TxDOT Open Data (ArcGIS) | `TxDOT_5_Year_Statewide_AADT_Traffic_Counts/FeatureServer/0` (services.arcgis.com/KTcxiTD9dsQw4r7Z) | Live-verified 2026-07-08: 3210 Dallas-county records, `LATEST_AADT_YR` 2025. County field `CNTY_NM` is title case. No road-name field. |
 | `dfw_traffic` (projects) | TxDOT Open Data (ArcGIS) | `TxDOT_Projects_Info/FeatureServer/0` (services.arcgis.com/KTcxiTD9dsQw4r7Z) | Live-verified 2026-07-08: non-zero records in all 4 core counties (419 Dallas, 282 Tarrant, 298 Collin, 234 Denton). `COUNTY_NAME` is title case; `HWY_NBR` is a usable free-text search field. |
 | `dfw_permits` (Fort Worth-first, v0.2) | City of Fort Worth Open Data (ArcGIS) | `CFW_Open_Data_Development_Permits_View/FeatureServer/0` (services5.arcgis.com/3ddLCBXe1bRt7mzj) | Live-verified 2026-07-14: 1,600,274 rows, newest `File_Date` same-day (2026-07-14). Fort Worth only. |
@@ -101,8 +105,24 @@ coverage; there is deliberately no forced common schema (each result carries a
   `CreationTime`/`UpdateTime` (epoch ms). `City`/`State`/`Zip`/
   `Location_Description`/`SubType_` are usually null. Fort Worth only — no
   other DFW city publishes a keyless live incident feed.
+- **Closures — Dallas: SWITCHED TO ArcGIS 2026-12-19.** The Socrata copies
+  below stalled at `createddate` 2026-11-10; their ArcGIS originals
+  (`services2.arcgis.com/rwnOSbfKSwyTBcwN/.../ROW/FeatureServer/0` points,
+  65,132 rows; `/1` lines, 23,463 rows) carry the same schema in UPPERCASE
+  with epoch-ms dates and were current (max `CREATEDDATE` 2026-12-16/15).
+  Added alongside them: **Traffic Control Permits**
+  (`Traffic_Control_Permits/FeatureServer/0` points 621 rows, `/1` lines
+  4,086 rows, max `CREATEDDATE` 2026-12-18), which add
+  `ROWNUMBEROFLANESCLOSED` (`"1 (One)"`…`"5 or More"`, `"Entire Street"`)
+  and `TCREASONFORJOB`; `STATUSDESCRIPTION` includes pre-issuance
+  `"Payment Requested"`/`"Payment Received"` rows, so the tool filters to
+  `'Issued'`. Found via an AGOL org search for "permit". The city's
+  Salesforce ROW portal (`rowmanagement.dallascityhall.com`) carries the
+  same data but is deliberately NOT used (its guest search endpoint accepts
+  a raw client-supplied SOQL `whereClause`). The notes below describe the
+  former Socrata source.
 - **Closures — Dallas right-of-way (ROW) permits** (Socrata, two datasets
-  merged, tagged `geometry_type: "line"|"point"`):
+  merged, tagged `geometry_type: "line"|"point"`; superseded, see above):
   - **Corrected dataset IDs** — the plan doc's original IDs (`yi5a-ym5z` for
     lines, `xum9-x6px` for points) are **dead empty shell views with zero
     columns** (confirmed live 2026-07-08). The tool uses the underlying

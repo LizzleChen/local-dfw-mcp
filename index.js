@@ -132,7 +132,8 @@ ROUTING:
         are FORT WORTH ONLY; street/lane closures (kind="closures", from
         right-of-way permits) cover DALLAS + ARLINGTON (v0.3), merged by
         default and labeled per-result with "city" -- pass city="dallas" or
-        city="arlington" to scope to one; annual traffic counts (AADT,
+        city="arlington" to scope to one; Dallas closures also include
+        traffic control permits, which carry a "lanes_closed" value; annual traffic counts (AADT,
         kind="counts") and highway construction projects (kind="projects")
         cover the 4 core counties (Dallas/Tarrant/Collin/Denton). The default
         kind="all" merges incidents+closures only -- counts/projects need an

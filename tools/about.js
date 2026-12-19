@@ -58,6 +58,7 @@ export const aboutTool = {
       `Garland, Frisco, Mesquite, McKinney) plus, with an optional Ticketmaster ` +
       `key, metro-wide concerts/sports/theater. \`dfw_traffic\` covers Fort ` +
       `Worth real-time incidents, Dallas + Arlington street/lane closures ` +
+      `(Dallas includes traffic control permits with lanes closed) ` +
       `(merged and labeled by city), and statewide TxDOT traffic counts/road ` +
       `projects.\n` +
       `- \`dfw_permits\` covers Fort Worth, Dallas, McKinney, and Arlington. ` +

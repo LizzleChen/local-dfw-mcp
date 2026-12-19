@@ -43,7 +43,7 @@ Requires Node ≥ 20. That's it — restart your client and start asking.
 | `dfw_crime` | **City of Dallas** (default), **Fort Worth** (`city: "fortworth"`), or **Denton** (`city: "denton"`) | Police incidents by (block-level) address / offense |
 | `dfw_permits` | **Fort Worth** (default), **Dallas** (`city: "dallas"`), **McKinney** (`city: "mckinney"`, requires `address`), or **Arlington** (`city: "arlington"`) | Building/development permits by street name (+ house number) or address, type, or status |
 | `dfw_code_cases` | **Fort Worth** (default), **McKinney** (`city: "mckinney"`), or **Arlington** (`city: "arlington"`) | Code-compliance violations (property maintenance, high grass, zoning, etc.) by address or complaint type |
-| `dfw_traffic` | see below | Real-time incidents (Fort Worth), street/lane closures (Dallas + Arlington, merged and labeled by city), TxDOT annual traffic counts + construction projects (4 core counties) |
+| `dfw_traffic` | see below | Real-time incidents (Fort Worth), street/lane closures (Dallas ROW + traffic control permits with lanes closed, Arlington ROW permits; merged and labeled by city), TxDOT annual traffic counts + construction projects (4 core counties) |
 | `dfw_fema_flood` | national | FEMA flood zone + plain-English insurance interpretation |
 | `dfw_tea_schools` | Texas | Public schools + TEA A–F ratings (2022-23) by campus/district/county |
 | `dfw_nws_alerts` | national | Active NWS weather alerts for a DFW point |

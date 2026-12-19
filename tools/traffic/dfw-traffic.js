@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { queryLayer, likeClause } from "../../lib/arcgis.js";
-import { sodaQuery, encodeCursor, decodeCursor } from "../../lib/soda.js";
-import { ARCGIS, SODA, requireVerified } from "../../lib/sources.js";
+import { encodeCursor, decodeCursor } from "../../lib/soda.js";
+import { ARCGIS, requireVerified } from "../../lib/sources.js";
 import { ATTRIBUTION_TAG, withAttributionTag } from "../../lib/attribution.js";
 import { refusalResult } from "../../lib/register.js";
 
@@ -12,9 +12,13 @@ import { refusalResult } from "../../lib/register.js";
  *   - incidents: City of Fort Worth "Current Traffic Accidents" ArcGIS layer
  *     (real-time-ish, small rolling table -- FORT WORTH ONLY, no other city
  *     publishes a live incident feed keyless).
- *   - closures: City of Dallas right-of-way (ROW) permits, Socrata -- street /
- *     lane work. Two datasets (line-segment "block range" permits and point
- *     "specific address" permits) fetched in parallel and merged. v0.3 adds
+ *   - closures: City of Dallas right-of-way (ROW) permits -- street / lane
+ *     work. Two ArcGIS layers (line-segment "block range" permits and point
+ *     "specific address" permits) fetched in parallel and merged, plus
+ *     Dallas Traffic Control Permits (lane closures, with lanes-closed
+ *     count). Until 2026-12 the ROW pair was read from Socrata copies
+ *     (xd3q-ipis / bw6g-a3ur), which stalled 2026-11-10 while the ArcGIS
+ *     originals stayed current -- see lib/sources.js. v0.3 adds
  *     City of Arlington ROW Permits Issued (ArcGIS, on-prem server) as a
  *     THIRD closures sub-source -- Dallas + Arlington are merged by default
  *     (no city filter); Arlington's `ProjectStart`/`ProjectEnd` are the
@@ -44,15 +48,13 @@ import { refusalResult } from "../../lib/register.js";
 const COUNTY_LABEL = { dallas: "Dallas", tarrant: "Tarrant", collin: "Collin", denton: "Denton" };
 const ALL_COUNTY_LABELS = Object.values(COUNTY_LABEL);
 
-const ROW_LINES = SODA.dallas.rowPermitsLines;
-const ROW_POINTS = SODA.dallas.rowPermitsPoints;
 // Newest-Dallas-closure age beyond which the feed is called out as paused.
 // Normal publication is daily; 14 days tolerates holiday lulls.
 const DALLAS_CLOSURE_LAG_DAYS = 14;
-const ROW_BASE = SODA.dallas.base;
 
 const INCIDENT_SOURCE = "City of Fort Worth -- Current Traffic Accidents";
 const CLOSURE_SOURCE = "City of Dallas -- Right-of-Way Permits";
+const TC_SOURCE = "City of Dallas -- Traffic Control Permits";
 const ARL_CLOSURE_SOURCE = "City of Arlington -- ROW Permits Issued";
 const COUNT_SOURCE = "TxDOT -- 5-Year Statewide AADT Traffic Counts";
 const PROJECT_SOURCE = "TxDOT -- Projects Info";
@@ -62,7 +64,8 @@ export const dfwTraffic = {
   tier: "core",
   description: withAttributionTag(
     "DFW-area traffic: real-time incidents (Fort Worth only), street/lane closures " +
-      "from right-of-way permits (Dallas + Arlington, merged and labeled by city), " +
+      "from right-of-way permits (Dallas + Arlington, merged and labeled by city; " +
+      "Dallas also includes traffic control permits with lanes closed), " +
       "TxDOT annual traffic counts (AADT) by county, and TxDOT highway construction " +
       "projects by county. Counties: Dallas, Tarrant, Collin, Denton. Default kind=all " +
       "merges live incidents+closures only (counts/projects need an explicit kind). " +
@@ -71,7 +74,7 @@ export const dfwTraffic = {
   ),
   inputSchema: {
     kind: z.enum(["incidents", "closures", "counts", "projects", "all"]).default("all")
-      .describe('"incidents" (Fort Worth), "closures" (Dallas + Arlington ROW permits, merged), "counts" (TxDOT AADT), "projects" (TxDOT construction), or "all" (default: merges incidents+closures only).'),
+      .describe('"incidents" (Fort Worth), "closures" (Dallas ROW + traffic control permits and Arlington ROW permits, merged), "counts" (TxDOT AADT), "projects" (TxDOT construction), or "all" (default: merges incidents+closures only).'),
     city: z.enum(["fortworth", "dallas", "arlington"]).optional()
       .describe('Scopes incidents (fortworth only) / closures (dallas or arlington). Omit with kind="closures" to merge both cities (each result is labeled with its `city`). With kind="all", narrows the merge to just that city\'s subtype.'),
     county: z.enum(["dallas", "tarrant", "collin", "denton"]).optional()
@@ -194,25 +197,28 @@ const SUBSOURCE_LABEL = {
   incidents: INCIDENT_SOURCE,
   closuresLines: `${CLOSURE_SOURCE} (line permits)`,
   closuresPoints: `${CLOSURE_SOURCE} (point permits)`,
+  closuresTrafficControl: TC_SOURCE,
   closuresArlington: ARL_CLOSURE_SOURCE,
   counts: COUNT_SOURCE,
   projects: PROJECT_SOURCE,
 };
 
+const DALLAS_CLOSURES = ["closuresLines", "closuresPoints", "closuresTrafficControl"];
+
 function pickSubsources(kind, city) {
   if (kind === "incidents") return ["incidents"];
   if (kind === "closures") {
-    if (city === "dallas") return ["closuresLines", "closuresPoints"];
+    if (city === "dallas") return DALLAS_CLOSURES;
     if (city === "arlington") return ["closuresArlington"];
-    return ["closuresLines", "closuresPoints", "closuresArlington"]; // merge both cities
+    return [...DALLAS_CLOSURES, "closuresArlington"]; // merge both cities
   }
   if (kind === "counts") return ["counts"];
   if (kind === "projects") return ["projects"];
   // kind === "all"
   if (city === "fortworth") return ["incidents"];
-  if (city === "dallas") return ["closuresLines", "closuresPoints"];
+  if (city === "dallas") return DALLAS_CLOSURES;
   if (city === "arlington") return ["closuresArlington"];
-  return ["incidents", "closuresLines", "closuresPoints", "closuresArlington"];
+  return ["incidents", ...DALLAS_CLOSURES, "closuresArlington"];
 }
 
 function stripSortKey(item) {
@@ -253,27 +259,29 @@ const FETCHERS = {
   },
 
   async closuresLines({ search, topN }) {
-    const ds = requireVerified(ROW_LINES, "dfw_traffic (closures/lines)");
-    const rows = await sodaQuery(ds.id, {
-      base: ROW_BASE,
-      where: search ? sodaLocationLike(search) : undefined,
-      order: "createddate DESC",
-      limit: topN,
-      offset: 0,
-    });
-    return rows.map((r) => normalizeClosure(r, "line", ds.id));
+    const entry = requireVerified(ARCGIS.dallasRowLines, "dfw_traffic (closures/lines)");
+    return fetchDallasClosures(entry, { search, topN, geometryType: "line", source: CLOSURE_SOURCE });
   },
 
   async closuresPoints({ search, topN }) {
-    const ds = requireVerified(ROW_POINTS, "dfw_traffic (closures/points)");
-    const rows = await sodaQuery(ds.id, {
-      base: ROW_BASE,
-      where: search ? sodaLocationLike(search) : undefined,
-      order: "createddate DESC",
-      limit: topN,
-      offset: 0,
-    });
-    return rows.map((r) => normalizeClosure(r, "point", ds.id));
+    const entry = requireVerified(ARCGIS.dallasRowPoints, "dfw_traffic (closures/points)");
+    return fetchDallasClosures(entry, { search, topN, geometryType: "point", source: CLOSURE_SOURCE });
+  },
+
+  // Traffic Control Permits live in their own points + lines layer pair.
+  // Both are queried and merged here so they count as one sub-source (one
+  // "unavailable" note if the service is down, not two).
+  async closuresTrafficControl({ search, topN }) {
+    const pts = requireVerified(ARCGIS.dallasTrafficControlPoints, "dfw_traffic (closures/traffic control)");
+    const lns = requireVerified(ARCGIS.dallasTrafficControlLines, "dfw_traffic (closures/traffic control)");
+    // Pre-issuance rows ("Payment Requested"/"Payment Received") are not
+    // closures yet -- issued permits only.
+    const opts = { search, topN, source: TC_SOURCE, extraWhere: "STATUSDESCRIPTION = 'Issued'" };
+    const [p, l] = await Promise.all([
+      fetchDallasClosures(pts, { ...opts, geometryType: "point" }),
+      fetchDallasClosures(lns, { ...opts, geometryType: "line" }),
+    ]);
+    return [...p, ...l];
   },
 
   async closuresArlington({ search, topN }) {
@@ -360,9 +368,36 @@ const FETCHERS = {
   },
 };
 
-function sodaLocationLike(search) {
-  const safe = String(search).toUpperCase().replace(/'/g, "''");
-  return `upper(locationnames) like '%${safe}%'`;
+// Shared by the Dallas ROW and Traffic Control layers (same schema family;
+// TC swaps ROWREASONFORJOB for TCREASONFORJOB and adds lanes closed).
+const DALLAS_CLOSURE_FIELDS = [
+  "EXTERNALFILENUM", "PERMITTYPE", "COMMERCIALORRESIDENTIAL", "STATUSDESCRIPTION",
+  "CREATEDDATE", "ROWREQUESTEDSTARTDATE", "ROWESTIMATEDCOMPLETIONDATE",
+  "WORKDESCRIPTION", "APPLICANTNAMESTORED", "APPLICANTCOMPANYNAMESTORED",
+  "ALLCONTRACTORSNAME", "LOCATIONNAMES", "SPECIFICLOCATION", "COUNCIL_DISTRICTS",
+  "CASEID",
+];
+const ROW_ONLY_FIELDS = ["ROWREASONFORJOB", "ROWIMPROVEMENTREPAIR"];
+const TC_ONLY_FIELDS = ["TCREASONFORJOB", "ROWNUMBEROFLANESCLOSED"];
+
+async function fetchDallasClosures(entry, { search, topN, geometryType, source, extraWhere }) {
+  const whereParts = [];
+  if (extraWhere) whereParts.push(extraWhere);
+  if (search) whereParts.push(likeClause("LOCATIONNAMES", search));
+  const rows = await queryLayer(entry.url, {
+    where: whereParts.length ? whereParts.join(" AND ") : "1=1",
+    outFields: [
+      ...DALLAS_CLOSURE_FIELDS,
+      ...(source === TC_SOURCE ? TC_ONLY_FIELDS : ROW_ONLY_FIELDS),
+    ],
+    resultRecordCount: topN,
+    resultOffset: 0,
+    // CREATEDDATE, not ISSUEDATE: on the Socrata copies issuedate carried
+    // unreliable placeholder dates matching the estimated completion.
+    orderByFields: "CREATEDDATE DESC",
+    returnGeometry: false,
+  });
+  return rows.map((a) => normalizeClosure(a, geometryType, entry.url, source));
 }
 
 // --- normalization -----------------------------------------------------
@@ -395,32 +430,34 @@ function normalizeIncident(a, sourceUrl) {
   };
 }
 
-function normalizeClosure(r, geometryType, datasetId) {
+function normalizeClosure(a, geometryType, sourceUrl, source) {
   return {
     type: "closure",
     city: "dallas",
-    permit_number: orNull(r.externalfilenum),
-    permit_type: orNull(r.permittype),
-    category: orNull(r.commercialorresidential),
-    status: orNull(r.statusdescription),
-    created: orNull(r.createddate),
-    requested_start: orNull(r.rowrequestedstartdate),
-    estimated_completion: orNull(r.rowestimatedcompletiondate),
-    reason: orNull(r.rowreasonforjob),
-    improvement_repair: orNull(r.rowimprovementrepair),
-    work_description: orNull(r.workdescription),
-    applicant_name: orNull(r.applicantnamestored),
-    applicant_company: orNull(r.applicantcompanynamestored),
-    contractors: orNull(r.allcontractorsname),
-    location: orNull(r.locationnames),
-    specific_location: orNull(r.specificlocation),
-    council_districts: orNull(r.council_districts),
-    case_id: orNull(r.caseid),
+    permit_number: orNull(a.EXTERNALFILENUM),
+    permit_type: orNull(a.PERMITTYPE),
+    category: orNull(a.COMMERCIALORRESIDENTIAL),
+    status: orNull(a.STATUSDESCRIPTION),
+    created: epochToIso(a.CREATEDDATE),
+    requested_start: epochToIso(a.ROWREQUESTEDSTARTDATE),
+    estimated_completion: epochToIso(a.ROWESTIMATEDCOMPLETIONDATE),
+    reason: orNull(a.ROWREASONFORJOB ?? a.TCREASONFORJOB),
+    improvement_repair: orNull(a.ROWIMPROVEMENTREPAIR),
+    // Traffic Control Permits only; e.g. "1 (One)", "Entire Street".
+    lanes_closed: orNull(a.ROWNUMBEROFLANESCLOSED),
+    work_description: orNull(a.WORKDESCRIPTION),
+    applicant_name: orNull(a.APPLICANTNAMESTORED),
+    applicant_company: orNull(a.APPLICANTCOMPANYNAMESTORED),
+    contractors: orNull(a.ALLCONTRACTORSNAME),
+    location: orNull(a.LOCATIONNAMES),
+    specific_location: orNull(a.SPECIFICLOCATION),
+    council_districts: orNull(a.COUNCIL_DISTRICTS),
+    case_id: orNull(a.CASEID),
     geometry_type: geometryType,
     updated: null,
-    source: CLOSURE_SOURCE,
-    source_url: `${ROW_BASE}/d/${datasetId}`,
-    sortKey: Date.parse(r.createddate) || 0,
+    source,
+    source_url: sourceUrl,
+    sortKey: Number(a.CREATEDDATE) || 0,
   };
 }
 
@@ -548,7 +585,7 @@ const COUNT_UNAVAILABLE = "_count unavailable_";
 function coverageLine(kind, city) {
   if (kind === "incidents") return "Fort Worth only (real-time incidents)";
   if (kind === "closures") {
-    if (city === "dallas") return "Dallas only (right-of-way permits)";
+    if (city === "dallas") return "Dallas only (right-of-way + traffic control permits)";
     if (city === "arlington") return "Arlington only (right-of-way permits)";
     return "Dallas + Arlington (right-of-way permits, merged and labeled by city)";
   }
@@ -576,9 +613,11 @@ function resultBlock(r) {
   }
   if (r.type === "closure") {
     const cityLabel = r.city === "arlington" ? "Arlington" : "Dallas";
-    const lines = [`## Closure ${r.permit_number ?? ""} -- ${r.status ?? "?"} [${cityLabel}]`.trim()];
+    const kindLabel = r.source === TC_SOURCE ? "Traffic control" : "Closure";
+    const lines = [`## ${kindLabel} ${r.permit_number ?? ""} -- ${r.status ?? "?"} [${cityLabel}]`.trim()];
     const meta = [];
     if (r.reason) meta.push(`**Reason:** ${r.reason}`);
+    if (r.lanes_closed) meta.push(`**Lanes closed:** ${r.lanes_closed}`);
     if (r.work_description) meta.push(`**Work:** ${r.work_description}`);
     if (meta.length) lines.push(`- ${meta.join("  |  ")}`);
     if (r.location) lines.push(`- **Location:** ${r.location} (${r.geometry_type})`);

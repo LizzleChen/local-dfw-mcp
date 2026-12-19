@@ -119,7 +119,7 @@ Four sources, each with **different** coverage -- do not blur them:
 | Kind | Coverage | Source |
 |---|---|---|
 | `incidents` | **Fort Worth ONLY** -- no other DFW city publishes a keyless live incident feed | City of Fort Worth "Current Traffic Accidents" (ArcGIS, small rolling table) |
-| `closures` | **Dallas + Arlington** (v0.3), merged by default and labeled per-result with `city` | City of Dallas right-of-way (ROW) permits (Socrata, line + point permits merged) + City of Arlington ROW Permits Issued (ArcGIS, on-prem) |
+| `closures` | **Dallas + Arlington** (v0.3), merged by default and labeled per-result with `city` | City of Dallas right-of-way (ROW) permits + Traffic Control Permits (ArcGIS, line + point layers merged; traffic control rows carry `lanes_closed`) + City of Arlington ROW Permits Issued (ArcGIS, on-prem) |
 | `counts` | Dallas, Tarrant, Collin, Denton counties | TxDOT 5-Year Statewide AADT Traffic Counts (ArcGIS). No road-name field -- `search` is ignored with a note. |
 | `projects` | Dallas, Tarrant, Collin, Denton counties | TxDOT Projects Info (ArcGIS). `search` matches the highway number (`HWY_NBR`). |
 
