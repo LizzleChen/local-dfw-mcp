@@ -147,7 +147,7 @@ reasoning.
 | `dfw_nws_alerts` | national (NWS); defaults to downtown Dallas |
 | `dfw_utility_providers` | all Texas (PUC CCN boundaries) |
 | `dfw_district_lookup` | county + ISD statewide; council district City of Dallas only |
-| `dfw_appraisal` | Texas statewide (TxGIO StratMap); DFW's 4 core counties verified on the 2025 certified roll. Address-first (geocode → parcel identify); no owner-name/free-text search |
+| `dfw_appraisal` | Texas statewide (TxGIO StratMap); DFW's 4 core counties verified (2025 roll, 2026-07); serves TxGIO's latest annual vintage, tax year labeled per result. Address-first (geocode → parcel identify); no owner-name/free-text search |
 
 ## Not covered yet
 

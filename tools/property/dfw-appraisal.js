@@ -29,7 +29,8 @@ export const dfwAppraisal = {
   description: withAttributionTag(
     "Look up the county appraisal-district record for a DFW address (Texas " +
       "statewide; DFW's 4 core counties verified): owner, appraised land / " +
-      "improvement / market value from the 2025 certified appraisal roll, year " +
+      "improvement / market value from the latest annual appraisal roll TxGIO " +
+      "publishes (each result states its tax year), year " +
       "built, land use, acreage. Appraised value is NOT a tax bill. Not a " +
       "consumer report — not for FCRA-regulated (tenant/employment) screening. " +
       "Source: TxGIO StratMap (county appraisal data)."
@@ -216,7 +217,9 @@ function parcelSection(p, i, total) {
   if (p.owner_name) lines.push(`**Owner:** ${p.owner_name}`);
   if (p.name_care) lines.push(`**In care of:** ${p.name_care}`);
   lines.push("");
-  lines.push(`| Value (2025 certified roll) | Amount |`);
+  // Label with the record's own TAX_YEAR -- TxGIO's "most_recent" service
+  // rolls to a new vintage each year, so a hardcoded year goes stale.
+  lines.push(`| Value (${p.tax_year ? `tax year ${p.tax_year} roll` : "appraisal roll, tax year not published"}) | Amount |`);
   lines.push(`|---|---|`);
   lines.push(`| Land | ${usd(p.land_value)} |`);
   lines.push(`| Improvement | ${usd(p.improvement_value)} |`);
@@ -229,9 +232,15 @@ function parcelSection(p, i, total) {
   if (landUse) lines.push(`- **Land use:** ${landUse}`);
   const countyLine = [p.county ? `${p.county} County` : null, p.source].filter(Boolean).join(" — ");
   if (countyLine) lines.push(`- **County / source:** ${countyLine}`);
-  if (p.tax_year) lines.push(`- **Tax year:** ${p.tax_year}`);
   if (p.value_note) lines.push("", `> ${p.value_note}`);
   return lines.join("\n");
+}
+
+/** "Tax year 2026 appraisal roll" from the parcels' own TAX_YEAR values. */
+function rollLabel(parcels) {
+  const years = [...new Set(parcels.map((p) => p.tax_year).filter(Boolean))].sort();
+  if (years.length === 0) return "Annual appraisal roll (tax year not published)";
+  return `Tax year ${years.join(" / ")} appraisal roll`;
 }
 
 function formatResults(address, geocoded, lat, lng, parcels, sourceUrl) {
@@ -256,7 +265,7 @@ function formatResults(address, geocoded, lat, lng, parcels, sourceUrl) {
   });
   lines.push(
     "### Caveats",
-    "- **2025 certified roll** — an annual snapshot, not live data.",
+    `- **${rollLabel(parcels)}** — an annual snapshot, not live data.`,
     "- **Appraised value ≠ tax bill** — exemptions (homestead, over-65, etc.) and tax rates come from the county tax assessor-collector, not this layer.",
     "- **Not a consumer report** — do not use for tenant, employment, credit, or other FCRA-regulated screening.",
     "",

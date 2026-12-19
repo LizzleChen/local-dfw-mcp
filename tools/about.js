@@ -50,7 +50,8 @@ export const aboutTool = {
       `\`dfw_appraisal\`) ` +
       `cover the four core counties (Dallas 48113, Tarrant 48439, Collin 48085, ` +
       `Denton 48121) or all of Texas / the U.S. \`dfw_appraisal\` returns the ` +
-      `2025 certified appraisal roll (appraised value is not a tax bill).\n` +
+      `latest annual appraisal roll TxGIO publishes, labeled with its tax year ` +
+      `(appraised value is not a tax bill).\n` +
       `- \`dfw_events\` covers select DFW city calendars (Dallas Parks & Rec, ` +
       `Garland, Frisco, Mesquite, McKinney) plus, with an optional Ticketmaster ` +
       `key, metro-wide concerts/sports/theater. \`dfw_traffic\` covers Fort ` +

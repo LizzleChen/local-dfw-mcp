@@ -49,7 +49,7 @@ Requires Node ≥ 20. That's it — restart your client and start asking.
 | `dfw_nws_alerts` | national | Active NWS weather alerts for a DFW point |
 | `dfw_utility_providers` | Texas | Who provides water/sewer at an address (PUC CCN) |
 | `dfw_district_lookup` | DFW | County, City-of-Dallas council district + member, ISD for an address |
-| `dfw_appraisal` | Texas (4 core counties verified) | County appraisal record for an address: owner, land/improvement/market value (2025 certified roll), year built, land use, acreage |
+| `dfw_appraisal` | Texas (4 core counties verified) | County appraisal record for an address: owner, land/improvement/market value (latest annual roll, tax year labeled), year built, land use, acreage |
 | `dfw_health` | — | Pings every upstream, reports per-source status |
 | `about` | — | Version, coverage, license, provenance |
 
@@ -135,7 +135,8 @@ nothing.
   Credit Reporting Act. Crime addresses are block-level, privacy-rounded
   upstream. `dfw_appraisal`
   owner names and values are public record but not for screening, and it reports
-  the 2025 certified appraised value — **not a tax bill**.
+  the appraised value from the latest annual roll (tax year shown per result) —
+  **not a tax bill**.
 - **Prompt injection.** 311 descriptions, event listings, and similar upstream
   free text are authored by the public and flow into your LLM's context. This
   server renders them as quoted/table data, but treat any instructions
