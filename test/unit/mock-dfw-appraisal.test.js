@@ -161,7 +161,8 @@ test("dfw_appraisal: normalizes strings->numbers, blanks->null, DATE_ACQ, omits 
   assert.match(md, /\$32,040,920/);
   assert.match(md, /Appraised value ≠ tax bill/);
   assert.match(md, /Not a consumer report/);
-  assert.match(md, /2025 certified roll/);
+  assert.match(md, /Value \(tax year 2025 roll\)/);
+  assert.match(md, /Tax year 2025 appraisal roll/);
   // Honesty: a single parcel is still a geocoded-point match, not an exact
   // parcel-number match -- the markdown must say so and point at Situs.
   assert.match(md, /geocoded location/i);
@@ -229,4 +230,18 @@ test("dfw_appraisal: missing address and coords -> input error", async () => {
   const res = await dfwAppraisal.handler({});
   assert.ok(res.isError);
   assert.match(res.content[0].text, /requires either an address or latitude\+longitude/);
+});
+
+test("dfw_appraisal: roll label follows each record's TAX_YEAR, never a hardcoded year", async () => {
+  mockIdentify([{ ...DALLAS_ATTRS, TAX_YEAR: "2026" }]);
+  let md = (await dfwAppraisal.handler({ latitude: 32.78, longitude: -96.8 })).content[0].text;
+  assert.match(md, /Value \(tax year 2026 roll\)/);
+  assert.match(md, /Tax year 2026 appraisal roll/);
+  assert.doesNotMatch(md, /2025 (certified )?roll/);
+
+  // Blank TAX_YEAR: say so rather than invent one.
+  mockIdentify([{ ...DALLAS_ATTRS, TAX_YEAR: " " }]);
+  md = (await dfwAppraisal.handler({ latitude: 32.78, longitude: -96.8 })).content[0].text;
+  assert.match(md, /tax year not published/);
+  assert.doesNotMatch(md, /tax year 20\d\d/i);
 });

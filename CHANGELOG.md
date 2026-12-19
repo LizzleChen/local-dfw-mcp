@@ -4,6 +4,13 @@ Assembled from the per-version files in [`changelog/`](changelog/), which
 carry the full "why" behind each release (dead upstream datasets, frozen
 city pipelines, source-selection rationale). Newest first.
 
+## [v0.2.5](changelog/v0.2.5.md) — 2026-12-19
+
+Maintenance release from a freshness sweep: `dfw_appraisal` labels values
+with each record's own tax year (TxGIO's 2026 roll is out), `dfw_traffic`
+flags the paused Dallas closures feed, and server instructions drop the
+parked `property_360` promise. No new tools or sources.
+
 ## [v0.2.4](changelog/v0.2.4.md) — 2026-07-18
 
 Agent-ergonomics release: machine-readable error contracts

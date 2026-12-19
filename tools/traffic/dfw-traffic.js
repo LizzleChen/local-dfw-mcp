@@ -46,6 +46,9 @@ const ALL_COUNTY_LABELS = Object.values(COUNTY_LABEL);
 
 const ROW_LINES = SODA.dallas.rowPermitsLines;
 const ROW_POINTS = SODA.dallas.rowPermitsPoints;
+// Newest-Dallas-closure age beyond which the feed is called out as paused.
+// Normal publication is daily; 14 days tolerates holiday lulls.
+const DALLAS_CLOSURE_LAG_DAYS = 14;
 const ROW_BASE = SODA.dallas.base;
 
 const INCIDENT_SOURCE = "City of Fort Worth -- Current Traffic Accidents";
@@ -122,6 +125,27 @@ export const dfwTraffic = {
         notes.push(`${SUBSOURCE_LABEL[sub]} unavailable (${String(s.reason?.message ?? s.reason).slice(0, 120)}); some ${kind === "all" ? "results" : kind} may be missing.`);
       }
     });
+
+    // Dallas ROW publication can pause silently (observed 2026-12: newest
+    // createddate 2026-11-10 against a normal pace of ~30-40 permits/day).
+    // When browsing newest-first (no search -- a filtered search legitimately
+    // returns old rows), the newest Dallas row's age IS the feed's lag, so
+    // disclose it instead of presenting month-old permits as current.
+    if (!search) {
+      const newestDallas = Math.max(
+        0,
+        ...pool.filter((r) => r.type === "closure" && r.city === "dallas").map((r) => r.sortKey ?? 0)
+      );
+      const lagDays = newestDallas ? Math.floor((Date.now() - newestDallas) / 86_400_000) : 0;
+      if (lagDays > DALLAS_CLOSURE_LAG_DAYS) {
+        notes.push(
+          `Dallas closures feed appears paused: its newest permit was created ` +
+            `${new Date(newestDallas).toISOString().slice(0, 10)} (${lagDays} days ago), ` +
+            `so closures filed since then are missing. Rows shown may still be ` +
+            `active -- check each one's estimated_completion.`
+        );
+      }
+    }
 
     // Sources that natively return sorted-by-recency pages (counts, projects,
     // and a single incidents/closures sub-source) are already in order; a

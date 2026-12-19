@@ -147,7 +147,7 @@ reasoning.
 | `dfw_nws_alerts` | national (NWS); defaults to downtown Dallas |
 | `dfw_utility_providers` | all Texas (PUC CCN boundaries) |
 | `dfw_district_lookup` | county + ISD statewide; council district City of Dallas only |
-| `dfw_appraisal` | Texas statewide (TxGIO StratMap); DFW's 4 core counties verified on the 2025 certified roll. Address-first (geocode → parcel identify); no owner-name/free-text search |
+| `dfw_appraisal` | Texas statewide (TxGIO StratMap); DFW's 4 core counties verified (2025 roll, 2026-07); serves TxGIO's latest annual vintage, tax year labeled per result. Address-first (geocode → parcel identify); no owner-name/free-text search |
 
 ## Not covered yet
 
@@ -173,4 +173,5 @@ reasoning.
   events are not).
 - **Frisco city portal (permits/code/crime)**: not yet built (Frisco is
   covered today only by its `dfw_events` calendar).
-- **Composed `dfw_property_360`**: still to come.
+- **Composed `dfw_property_360`**: parked (owner decision, 2026-07-14) — not
+  planned. Address questions are answered by calling the individual tools.

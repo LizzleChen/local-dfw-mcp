@@ -175,6 +175,32 @@ test("dfw_traffic: kind=closures degrades gracefully when one Socrata dataset er
   assert.ok(payload.notes.some((n) => n.includes("line permits") && n.includes("unavailable")));
 });
 
+test("dfw_traffic: kind=closures notes a paused Dallas feed when browsing and the newest row is stale", async () => {
+  const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  mockRowLines([{ ...ROW_LINE_RECORD, createddate: old }]);
+  mockRowPoints([{ ...ROW_POINT_RECORD, createddate: old }]);
+  mockArlingtonRow([]);
+  const res = await dfwTraffic.handler({ kind: "closures", limit: 25 });
+  const payload = JSON.parse(res.content[1].text);
+  assert.ok(payload.notes.some((n) => /Dallas closures feed appears paused/.test(n) && /30 days ago/.test(n)));
+});
+
+test("dfw_traffic: kind=closures has no paused-feed note for a fresh feed or a filtered search", async () => {
+  const fresh = new Date(Date.now() - 86_400_000).toISOString();
+  mockRowLines([{ ...ROW_LINE_RECORD, createddate: fresh }]);
+  mockRowPoints([{ ...ROW_POINT_RECORD, createddate: fresh }]);
+  mockArlingtonRow([]);
+  let payload = JSON.parse((await dfwTraffic.handler({ kind: "closures", limit: 25 })).content[1].text);
+  assert.ok(!payload.notes.some((n) => /paused/.test(n)));
+
+  // Old rows matched by a search are expected, not a feed-lag signal.
+  mockRowLines([ROW_LINE_RECORD]);
+  mockRowPoints([ROW_POINT_RECORD]);
+  mockArlingtonRow([]);
+  payload = JSON.parse((await dfwTraffic.handler({ kind: "closures", search: "ELM", limit: 25 })).content[1].text);
+  assert.ok(!payload.notes.some((n) => /paused/.test(n)));
+});
+
 // --- closures: Arlington (v0.3) -----------------------------------------
 
 test("dfw_traffic: kind=closures city=arlington queries only the Arlington ROW layer and normalizes fields", async () => {

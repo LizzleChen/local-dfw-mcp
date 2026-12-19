@@ -50,7 +50,8 @@ export const aboutTool = {
       `\`dfw_appraisal\`) ` +
       `cover the four core counties (Dallas 48113, Tarrant 48439, Collin 48085, ` +
       `Denton 48121) or all of Texas / the U.S. \`dfw_appraisal\` returns the ` +
-      `2025 certified appraisal roll (appraised value is not a tax bill).\n` +
+      `latest annual appraisal roll TxGIO publishes, labeled with its tax year ` +
+      `(appraised value is not a tax bill).\n` +
       `- \`dfw_events\` covers select DFW city calendars (Dallas Parks & Rec, ` +
       `Garland, Frisco, Mesquite, McKinney) plus, with an optional Ticketmaster ` +
       `key, metro-wide concerts/sports/theater. \`dfw_traffic\` covers Fort ` +
@@ -62,7 +63,8 @@ export const aboutTool = {
       `Fort Worth's, McKinney's, and Arlington's are shipped instead. ` +
       `Irving's permit/code/crime/events feeds froze 2025-02-28 (residential/` +
       `code/police) or are bot-blocked (events) and are also not shipped. ` +
-      `\`dfw_property_360\` is not yet built.\n\n` +
+      `There is no composed "around this address" report tool; call the ` +
+      `individual tools directly.\n\n` +
       `## Disclaimers\n\n` +
       `- \`dfw_crime\`, \`dfw_code_cases\`, and \`dfw_appraisal\` are **not ` +
       `consumer reports** and must not be used for tenant, employment, or ` +
