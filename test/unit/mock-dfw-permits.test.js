@@ -5,7 +5,7 @@ import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { MockAgent, setGlobalDispatcher, getGlobalDispatcher } from "undici";
 import { dfwPermits } from "../../tools/civic/dfw-permits.js";
-import { ARCGIS } from "../../lib/sources.js";
+import { ARCGIS, SODA } from "../../lib/sources.js";
 
 let mockAgent;
 let prevDispatcher;
@@ -89,11 +89,107 @@ test("dfw_permits: real work description passes through, rendered as quoted bloc
   assert.match(res.content[0].text, /> Demolish detached garage/);
 });
 
-test("dfw_permits: city=dallas is refused, no network call", async () => {
-  const res = await dfwPermits.handler({ city: "dallas", street: "Main" });
-  assert.equal(res.structuredContent.not_covered, true);
-  assert.match(res.structuredContent.message, /Fort Worth, McKinney, or Arlington only/);
-  assert.equal(res.structuredContent.count, 0);
+// --- Dallas branch (Socrata e7gq-4sah) ---------------------------------
+
+const DALLAS_ROW = {
+  permit_number: "RES-ROOF-26-000910",
+  permit_type: "Residential Roofing Permit",
+  issued_date: "12/01/26",
+  work_description: "REMOVE OLD ROOFING SYSTEM DOWN TO THE DECK AND REPLACE",
+  street_address: "4516 RIDGESIDE DR, Dallas, TX",
+  zip_code: "75244",
+};
+
+// Captures each request's decoded query string so tests can assert on the
+// SoQL that was sent.
+function mockDallasPermits(records, seen = []) {
+  mockAgent
+    .get("https://www.dallasopendata.com")
+    .intercept({
+      path: (p) => {
+        if (!p.startsWith("/resource/e7gq-4sah.json")) return false;
+        seen.push(decodeURIComponent(p.replace(/\+/g, " ")));
+        return true;
+      },
+      method: "GET",
+    })
+    .reply(200, records, { headers: { "content-type": "application/json" } })
+    .persist();
+  return seen;
+}
+
+test("dfw_permits: city=dallas normalizes the text MM/DD/YY date and strips the ', Dallas, TX' suffix", async () => {
+  const seen = mockDallasPermits([DALLAS_ROW]);
+  const res = await dfwPermits.handler({ city: "dallas", address: "Ridgeside", limit: 5 });
+  const payload = JSON.parse(res.content[1].text);
+  const r = payload.results[0];
+  assert.equal(r.permit_no, "RES-ROOF-26-000910");
+  assert.equal(r.issued_date, "2026-12-01");
+  assert.equal(r.address, "4516 RIDGESIDE DR");
+  assert.equal(r.zip, "75244");
+  assert.equal(r.value, null); // no valuation published -> null, never $0
+  assert.match(res.content[0].text, /# Dallas Permits/);
+  assert.match(res.content[0].text, /City of Dallas only/);
+  assert.doesNotMatch(res.content[0].text, /Valuation/);
+  // Address is a contains-match on street_address; order is the YYMMDD
+  // substring key, never the lexicographic text column.
+  assert.match(seen[0], /upper\(street_address\) like '%RIDGESIDE%'/);
+  assert.match(seen[0], /\$order=substring\(issued_date,7,2\) DESC/);
+  assert.doesNotMatch(seen[0], /\$order=issued_date/);
+});
+
+test("dfw_permits: city=dallas since_date filters on the substring-built YYMMDD key", async () => {
+  const seen = mockDallasPermits([DALLAS_ROW]);
+  await dfwPermits.handler({ city: "dallas", since_date: "2026-12-15" });
+  assert.match(seen[0], /substring\(issued_date,7,2\) \|\| substring\(issued_date,1,2\) \|\| substring\(issued_date,4,2\) >= '261215'/);
+});
+
+test("dfw_permits: city=dallas since_date before the feed starts adds no filter", async () => {
+  const seen = mockDallasPermits([DALLAS_ROW]);
+  await dfwPermits.handler({ city: "dallas", since_date: "2015-06-01" });
+  assert.doesNotMatch(seen[0], /\$where=/);
+});
+
+test("dfw_permits: city=dallas notes that status is ignored and maps street to address", async () => {
+  const seen = mockDallasPermits([DALLAS_ROW]);
+  const res = await dfwPermits.handler({ city: "dallas", street: "Ridgeside", status: "issued" });
+  const payload = JSON.parse(res.content[1].text);
+  assert.ok(payload.notes.some((n) => /status/.test(n) && /ignored/.test(n)));
+  assert.ok(payload.notes.some((n) => /`street` was used/.test(n)));
+  assert.match(seen[0], /upper\(street_address\) like '%RIDGESIDE%'/);
+});
+
+test("dfw_permits: city=dallas browsing notes a paused feed when the newest permit is stale", async () => {
+  const old = new Date(Date.now() - 30 * 86_400_000);
+  const mmddyy = `${String(old.getUTCMonth() + 1).padStart(2, "0")}/${String(old.getUTCDate()).padStart(2, "0")}/${String(old.getUTCFullYear()).slice(2)}`;
+  mockDallasPermits([{ ...DALLAS_ROW, issued_date: mmddyy }]);
+  const res = await dfwPermits.handler({ city: "dallas" });
+  const payload = JSON.parse(res.content[1].text);
+  assert.ok(payload.notes.some((n) => /appears paused/.test(n)));
+});
+
+test("dfw_permits: city=dallas has no paused note for a fresh feed", async () => {
+  const now = new Date();
+  const mmddyy = `${String(now.getUTCMonth() + 1).padStart(2, "0")}/${String(now.getUTCDate()).padStart(2, "0")}/${String(now.getUTCFullYear()).slice(2)}`;
+  mockDallasPermits([{ ...DALLAS_ROW, issued_date: mmddyy }]);
+  const payload = JSON.parse((await dfwPermits.handler({ city: "dallas" })).content[1].text);
+  assert.ok(!payload.notes.some((n) => /paused/.test(n)));
+});
+
+test("dfw_permits: city=dallas paginates with a cursor when more rows exist", async () => {
+  mockDallasPermits([DALLAS_ROW, { ...DALLAS_ROW, permit_number: "B" }, { ...DALLAS_ROW, permit_number: "C" }]);
+  const payload = JSON.parse((await dfwPermits.handler({ city: "dallas", limit: 2 })).content[1].text);
+  assert.equal(payload.count, 2);
+  assert.ok(payload.nextCursor);
+});
+
+test("dfw_permits: flipping SODA.dallas.permits to verified:false throws a clear error", async () => {
+  SODA.dallas.permits.verified = false;
+  try {
+    await assert.rejects(() => dfwPermits.handler({ city: "dallas" }), /not verified/);
+  } finally {
+    SODA.dallas.permits.verified = true;
+  }
 });
 
 test("dfw_permits: flipping fortWorthPermits to verified:false throws a clear error", async () => {

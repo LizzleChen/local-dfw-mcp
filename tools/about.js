@@ -41,7 +41,9 @@ export const aboutTool = {
       `- **Fort Worth + McKinney + Arlington tools** (\`dfw_permits\`, ` +
       `\`dfw_code_cases\`) cover **Fort Worth (default), McKinney (\`city: ` +
       `"mckinney"\`), and Arlington (\`city: "arlington"\`)**, sourced from ` +
-      `each city's ArcGIS open-data hub. Any other city is refused rather ` +
+      `each city's ArcGIS open-data hub; \`dfw_permits\` also covers **Dallas** ` +
+      `(\`city: "dallas"\`, Dallas Open Data, issued permits 2018-present). Any ` +
+      `other city is refused rather ` +
       `than queried against the wrong source. McKinney's permits source has ` +
       `no date field, so \`dfw_permits\` requires \`address\` for \`city: ` +
       `"mckinney"\` and cannot browse newest-first there.\n` +
@@ -58,9 +60,10 @@ export const aboutTool = {
       `Worth real-time incidents, Dallas + Arlington street/lane closures ` +
       `(merged and labeled by city), and statewide TxDOT traffic counts/road ` +
       `projects.\n` +
-      `- Dallas building permits and code-compliance cases remain **not ` +
-      `shipped** (the City of Dallas's public feeds for these are stale/dead); ` +
-      `Fort Worth's, McKinney's, and Arlington's are shipped instead. ` +
+      `- \`dfw_permits\` covers Fort Worth, Dallas, McKinney, and Arlington. ` +
+      `Dallas code-compliance cases remain **not shipped** (the City of ` +
+      `Dallas's public feed stalled 2025-01-31); Fort Worth's, McKinney's, ` +
+      `and Arlington's are shipped instead. ` +
       `Irving's permit/code/crime/events feeds froze 2025-02-28 (residential/` +
       `code/police) or are bot-blocked (events) and are also not shipped. ` +
       `There is no composed "around this address" report tool; call the ` +

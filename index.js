@@ -97,14 +97,15 @@ ROUTING:
         11-06 -> present) when passed explicitly -- neither is auto-detected
         from the address; a Fort Worth or Denton address without that exact
         city value is still refused by the Dallas path.
-      * dfw_permits and dfw_code_cases cover FORT WORTH (default), MCKINNEY
-        (city="mckinney", v0.3), and ARLINGTON (city="arlington", v0.3) --
-        Dallas's permit feeds are stale/dead and its code-case publication
-        stalled 2025-01-31, so none of the three is wired for Dallas. Fort
-        Worth addresses on dfw_permits are COMPONENTIZED upstream (no single
-        situs field) -- search with "street" (+ optional "addr_no"), not a
-        one-line address; McKinney/Arlington use "address" (single string)
-        instead. dfw_code_cases' address field is a normal single string for
+      * dfw_permits covers FORT WORTH (default), DALLAS (city="dallas"),
+        MCKINNEY (city="mckinney"), and ARLINGTON (city="arlington").
+        dfw_code_cases covers Fort Worth, McKinney, and Arlington -- NOT
+        Dallas (its code-case publication stalled 2025-01-31). Fort Worth
+        addresses on dfw_permits are COMPONENTIZED upstream (no single situs
+        field) -- search with "street" (+ optional "addr_no"), not a one-line
+        address; Dallas/McKinney/Arlington use "address" (single string)
+        instead. Dallas permits are issued permits 2018-present (daily), with
+        no status field and rarely a valuation. dfw_code_cases' address field is a normal single string for
         all three cities. dfw_permits' McKinney source has NO DATE FIELD AT
         ALL -- "address" is REQUIRED for city="mckinney" (no newest-first
         browsing/listing is possible there), results are ordered by case

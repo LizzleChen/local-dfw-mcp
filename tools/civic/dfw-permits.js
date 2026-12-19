@@ -1,18 +1,22 @@
 import { z } from "zod";
 import { queryLayer, likeClause } from "../../lib/arcgis.js";
-import { encodeCursor, decodeCursor } from "../../lib/soda.js";
-import { ARCGIS, requireVerified } from "../../lib/sources.js";
+import { sodaQuery, sodaTextLike, encodeCursor, decodeCursor } from "../../lib/soda.js";
+import { ARCGIS, SODA, requireVerified } from "../../lib/sources.js";
 import { ATTRIBUTION_TAG, withAttributionTag } from "../../lib/attribution.js";
 import { refusalResult } from "../../lib/register.js";
 
 /**
  * dfw_permits -- new for local-dfw-mcp (v0.2 priority-4, Fort Worth-first per
- * the plan). Every City of Dallas permit feed is stale/dead (Socrata
- * e7gq-4sah maxes out at issued_date 2019-12-31; the best ArcGIS candidate
- * caps at 2024-11-12) -- see resources/datasets-index.md -- so Dallas is
- * deliberately NOT wired here. City of Fort Worth's Development Permits
- * ArcGIS layer is live and current (verified 2026-07-14, newest File_Date
- * same day) and was the only source this tool queried until v0.3.
+ * the plan). City of Fort Worth's Development Permits ArcGIS layer is live
+ * and current (verified 2026-07-14, newest File_Date same day) and was the
+ * only source this tool queried until v0.3.
+ *
+ * Dallas (city="dallas", added 2026-12): Socrata e7gq-4sah was dead for
+ * years but revived as a daily Accela-fed feed (verified 2026-12-19, newest
+ * issued_date the prior day). Its issued_date is TEXT "MM/DD/YY", so ordering
+ * and since_date filtering go through a substring-built "YYMMDD" key -- never
+ * $order=issued_date (lexicographic, wrong across years). See lib/sources.js
+ * SODA.dallas.permits for the full gotcha list.
  *
  * Fort Worth addresses are COMPONENTIZED upstream -- there is no single situs
  * string field (Full_Street_Address is usually null). Search is therefore
@@ -49,39 +53,49 @@ const ARL_ENTRY_LABEL = "dfw_permits (arlington)";
 const ARL_SOURCE_LABEL = "City of Arlington -- Issued Permits";
 const ARL_SOURCE_URL = ARCGIS.arlingtonPermits.url;
 
+const DAL_ENTRY_LABEL = "dfw_permits (dallas)";
+const DAL_SOURCE_LABEL = "City of Dallas Open Data -- Building Permits";
+const DAL_SOURCE_URL = `${SODA.dallas.base}/d/${SODA.dallas.permits.id}`;
+// Newest-Dallas-permit age beyond which the feed is called out as paused.
+// Normal publication is daily (~200+ permits per weekday); 14 days tolerates
+// holiday lulls. This feed was dead for years before reviving -- disclose a
+// relapse rather than present month-old permits as "recent".
+const DALLAS_PERMIT_LAG_DAYS = 14;
+
 export const dfwPermits = {
   name: "dfw_permits",
   tier: "core",
   description: withAttributionTag(
-    "Fort Worth (default), McKinney (city=\"mckinney\", v0.3), or Arlington " +
-      "(city=\"arlington\", v0.3) -- Dallas building-permit feeds are " +
-      "stale/dead and not wired (see project plan); do not claim Dallas " +
-      "coverage here. Search building/development permits. Fort Worth " +
-      "addresses are componentized upstream -- match on `street` (+ " +
-      "optional `addr_no`), not a one-line address. McKinney's source has " +
-      "NO DATE FIELD, so `address` is REQUIRED for city=\"mckinney\" and " +
-      "results are ordered by case number (not strictly chronological), not " +
-      "File_Date. Arlington's `address` IS a single string (like McKinney), " +
-      "issued permits only. Returns permit number/ID, type, status, dates " +
-      "or filed-YYYY-MM (McKinney), address, and owner/job value (Fort " +
-      "Worth only). Sources: City of Fort Worth / McKinney / Arlington Open " +
-      "Data (ArcGIS)."
+    "Fort Worth (default), Dallas (city=\"dallas\"), McKinney " +
+      "(city=\"mckinney\"), or Arlington (city=\"arlington\"). Search " +
+      "building/development permits. Fort Worth addresses are componentized " +
+      "upstream -- match on `street` (+ optional `addr_no`), not a one-line " +
+      "address. Dallas, McKinney, and Arlington use `address` (single " +
+      "string, contains-match). Dallas covers issued permits 2018-present, " +
+      "updated daily; it publishes no status field and rarely a valuation. " +
+      "McKinney's source has NO DATE FIELD, so `address` is REQUIRED for " +
+      "city=\"mckinney\" and results are ordered by case number (not strictly " +
+      "chronological). Arlington: issued permits only. Returns permit " +
+      "number/ID, type, status, dates or filed-YYYY-MM (McKinney), address, " +
+      "and owner/job value where published. Sources: City of Fort Worth / " +
+      "McKinney / Arlington Open Data (ArcGIS), City of Dallas Open Data " +
+      "(Socrata)."
   ),
   inputSchema: {
     city: z.enum(["fortworth", "mckinney", "arlington", "dallas"]).optional()
-      .describe('Jurisdiction: "fortworth" (default), "mckinney" (v0.3), or "arlington" (v0.3) are wired; "dallas" is refused -- Dallas permit feeds are stale/dead, not covered (see project plan).'),
+      .describe('Jurisdiction: "fortworth" (default), "dallas", "mckinney", or "arlington".'),
     street: z.string().min(2).optional()
       .describe('Fort Worth only. Street name only, contains-match against Street_Name (address is componentized -- do not include house number or suffix). Example: "Main", not "500 Main St".'),
     addr_no: z.number().int().positive().optional()
       .describe("Fort Worth only. House/building number (Addr_No), exact match. Combine with `street` to scope to one address."),
     address: z.string().min(3).optional()
-      .describe('McKinney (REQUIRED for city="mckinney" -- the McKinney source has no date field, so browsing/newest-first listing is not possible there) or Arlington (optional). Contains-match against the permit address (McKinney: ENT_MA1; Arlington: FOLDERNAME). Ignored for Fort Worth (use `street`/`addr_no` there).'),
+      .describe('Dallas (optional), McKinney (REQUIRED for city="mckinney" -- the McKinney source has no date field, so browsing/newest-first listing is not possible there), or Arlington (optional). Contains-match against the permit address (Dallas: street_address; McKinney: ENT_MA1; Arlington: FOLDERNAME). Ignored for Fort Worth (use `street`/`addr_no` there).'),
     permit_type: z.string().min(2).optional()
-      .describe('Free text, contains-match against Permit_Type / Permit_SubType / Permit_Category (Fort Worth), Work Class (McKinney), or FOLDERTYPE/WORKDESC (Arlington), e.g. "electrical", "residential building", "remodel".'),
+      .describe('Free text, contains-match against Permit_Type / Permit_SubType / Permit_Category (Fort Worth), permit_type (Dallas), Work Class (McKinney), or FOLDERTYPE/WORKDESC (Arlington), e.g. "electrical", "roofing", "remodel".'),
     status: z.string().min(2).optional()
-      .describe('Free text, contains-match against Current_Status (Fort Worth), ENT_STATUS (McKinney), or STATUSDESC (Arlington), e.g. "issued", "finaled", "in review".'),
+      .describe('Free text, contains-match against Current_Status (Fort Worth), ENT_STATUS (McKinney), or STATUSDESC (Arlington), e.g. "issued", "finaled", "in review". Ignored (with a note) for Dallas, whose feed lists issued permits only.'),
     since_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
-      .describe("Fort Worth/Arlington. ISO date (YYYY-MM-DD); only permits filed/issued on/after it (File_Date / ISSUEDATE). Ignored (with a note) for city=\"mckinney\", which has no date field. Omit for the most recent permits regardless of date."),
+      .describe("Fort Worth/Dallas/Arlington. ISO date (YYYY-MM-DD); only permits filed/issued on/after it (File_Date / issued_date / ISSUEDATE). Ignored (with a note) for city=\"mckinney\", which has no date field. Omit for the most recent permits regardless of date."),
     limit: z.number().int().min(1).max(100).default(25).describe("Max results (default 25)."),
     cursor: z.string().optional().describe("Opaque pagination cursor from a previous call."),
   },
@@ -92,16 +106,8 @@ export const dfwPermits = {
     if (city === "arlington") {
       return handleArlington({ address, permit_type, status, since_date, limit, cursor });
     }
-    if (city && city !== "fortworth") {
-      return refusalResult(
-        'Not covered: Fort Worth, McKinney, or Arlington only (Dallas not yet wired -- see project plan). Omit `city`, or set city="fortworth", city="mckinney", or city="arlington".',
-        {
-          query: { city, street, addr_no, permit_type, status, since_date },
-          recovery:
-            'Retry with city:"fortworth" (default), city:"mckinney", or city:"arlington". ' +
-            "Dallas permit feeds are stale/dead upstream -- say Dallas is not covered rather than guessing.",
-        }
-      );
+    if (city === "dallas") {
+      return handleDallas({ street, address, permit_type, status, since_date, limit, cursor });
     }
 
     const entry = requireVerified(ARCGIS.fortWorthPermits, ENTRY_LABEL);
@@ -156,6 +162,179 @@ export const dfwPermits = {
     };
   },
 };
+
+// --- Dallas branch (2026-12, Socrata e7gq-4sah) ---------------------------
+
+// issued_date is TEXT "MM/DD/YY". Rebuild a chronological "YYMMDD" key from
+// substrings (all rows are 2018+, so a 2-digit year sorts correctly). Both
+// forms below were verified live 2026-12-19 (the $where form's count matched
+// the per-day totals exactly).
+const DAL_YY = "substring(issued_date,7,2)";
+const DAL_MM = "substring(issued_date,1,2)";
+const DAL_DD = "substring(issued_date,4,2)";
+const DAL_DATE_KEY = `${DAL_YY} || ${DAL_MM} || ${DAL_DD}`;
+// permit_number is unique, so it makes the order total (stable offset paging).
+const DAL_ORDER = `${DAL_YY} DESC, ${DAL_MM} DESC, ${DAL_DD} DESC, permit_number DESC`;
+// The dataset starts 2018-01-01; an earlier since_date filters nothing.
+const DAL_FIRST_YEAR = 2018;
+
+/** "2026-12-15" -> "issued_date key >= '261215'"; null when it can't narrow. */
+export function dallasSinceWhere(sinceDate) {
+  const [y, m, d] = sinceDate.split("-");
+  const year = Number(y);
+  if (year < DAL_FIRST_YEAR) return null;
+  // A 2-digit key can't express 2100+; nothing in the feed is that new.
+  if (year > 2099) return "1=0";
+  return `${DAL_DATE_KEY} >= '${y.slice(2)}${m}${d}'`;
+}
+
+/** "12/18/26" -> "2026-12-18"; anything else -> null. */
+export function dallasIssuedToIso(v) {
+  const m = typeof v === "string" ? v.match(/^(\d{2})\/(\d{2})\/(\d{2})$/) : null;
+  return m ? `20${m[3]}-${m[1]}-${m[2]}` : null;
+}
+
+async function handleDallas({ street, address, permit_type, status, since_date, limit, cursor }) {
+  const ds = requireVerified(SODA.dallas.permits, DAL_ENTRY_LABEL);
+
+  const notes = [];
+  // Fort Worth-style `street` is accepted as an address contains-match so a
+  // caller reusing Fort Worth arguments still gets a sensible Dallas search.
+  const addr = address ?? street;
+  if (!address && street) {
+    notes.push("`street` was used as an address contains-match -- Dallas addresses are a single string; prefer `address`.");
+  }
+  if (status) {
+    notes.push("`status` is ignored for Dallas -- that feed lists issued permits only and publishes no status field.");
+  }
+
+  const whereParts = [];
+  if (addr) whereParts.push(sodaTextLike(ds.addressField, addr));
+  // permit_type only -- matching work_description too over-matches badly
+  // (live: "demolition" hit plumbing permits saying "avoid demolition").
+  if (permit_type) whereParts.push(sodaTextLike("permit_type", permit_type));
+  if (since_date) {
+    const w = dallasSinceWhere(since_date);
+    if (w) whereParts.push(w);
+  }
+
+  const pageSize = limit ?? 25;
+  const offset = decodeCursor(cursor)?.offset ?? 0;
+
+  const rows = await sodaQuery(ds.id, {
+    base: SODA.dallas.base,
+    where: whereParts.length ? whereParts.join(" AND ") : undefined,
+    order: DAL_ORDER,
+    limit: pageSize + 1,
+    offset,
+  });
+
+  const hasMore = rows.length > pageSize;
+  const page = (hasMore ? rows.slice(0, pageSize) : rows).map(normalizeDallas);
+  const nextCursor = hasMore ? encodeCursor(offset + pageSize) : null;
+
+  // Unfiltered newest-first browse: the top row's age IS the feed's lag.
+  const browsing = !addr && !permit_type && !since_date && offset === 0;
+  if (browsing && page[0]?.issued_date) {
+    const lagDays = Math.floor((Date.now() - Date.parse(page[0].issued_date)) / 86_400_000);
+    if (lagDays > DALLAS_PERMIT_LAG_DAYS) {
+      notes.push(
+        `Dallas permit feed appears paused: its newest permit was issued ` +
+          `${page[0].issued_date} (${lagDays} days ago), so permits issued since then are missing.`
+      );
+    }
+  }
+
+  const payload = {
+    query: { city: "dallas", address: addr, permit_type, status, since_date },
+    count: page.length,
+    results: page,
+    nextCursor,
+    offset,
+    notes,
+  };
+
+  return {
+    content: [
+      { type: "text", text: formatDallasResults(payload, nextCursor) },
+      { type: "text", text: JSON.stringify(payload, null, 2) },
+    ],
+  };
+}
+
+function numOrNull(v) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeDallas(r) {
+  // Some Accela-era rows carry a ", Dallas, TX" suffix; drop it for display.
+  const address = orNull(r.street_address)?.replace(/,\s*Dallas,\s*TX\s*$/i, "") ?? null;
+  return {
+    permit_no: orNull(r.permit_number),
+    permit_type: orNull(r.permit_type),
+    issued_date: dallasIssuedToIso(r.issued_date),
+    address,
+    zip: orNull(r.zip_code),
+    contractor: orNull(r.contractor),
+    // Valuation is null on ~99.8% of Accela-era rows; never render a $0.
+    value: numOrNull(r.value) || null,
+    area_sqft: numOrNull(r.area) || null,
+    land_use: orNull(r.land_use),
+    work_description: orNull(r.work_description),
+    source: DAL_SOURCE_LABEL,
+    source_url: DAL_SOURCE_URL,
+  };
+}
+
+function resultBlockDallas(r) {
+  const lines = [`## ${r.permit_no ?? "(no permit #)"} -- ${r.permit_type ?? "Permit"}`];
+  if (r.issued_date) lines.push(`- **Issued:** ${r.issued_date}`);
+  if (r.address) lines.push(`- **Address:** ${r.address}${r.zip ? ` (${r.zip})` : ""}`);
+  if (r.contractor) lines.push(`- **Contractor:** ${r.contractor}`);
+  if (r.value !== null) lines.push(`- **Valuation:** $${r.value.toLocaleString("en-US")}`);
+  if (r.area_sqft !== null) lines.push(`- **Area:** ${r.area_sqft.toLocaleString("en-US")} sq ft`);
+  if (r.land_use) lines.push(`- **Land use:** ${r.land_use}`);
+  // Upstream free text is third-party authored -- keep it visibly quoted.
+  if (r.work_description) lines.push(`> ${truncated(r.work_description)}`);
+  lines.push(`- **Source:** ${r.source} -- ${r.source_url}`);
+  return lines.join("\n");
+}
+
+function formatDallasResults(p, nextCursor) {
+  const q = p.query;
+  const parts = [];
+  if (q.address) parts.push(`address="${q.address}"`);
+  if (q.permit_type) parts.push(`type=${q.permit_type}`);
+  if (q.since_date) parts.push(`since ${q.since_date}`);
+
+  const lines = [
+    `# Dallas Permits: ${parts.join(", ") || "recent"} -- ${p.count} permit${p.count === 1 ? "" : "s"}`,
+    "> Coverage: City of Dallas only -- issued permits, 2018-present, updated daily (newest first by issue date).",
+    "",
+  ];
+  for (const n of p.notes ?? []) lines.push(`> ${n}`, "");
+
+  if (p.count === 0) {
+    lines.push("No permits matched. Try a broader `address` (e.g. street name only), or omit `since_date`.", "");
+  }
+
+  for (const r of p.results) {
+    lines.push(resultBlockDallas(r), "");
+  }
+
+  if (nextCursor) {
+    lines.push(`*More results available. Re-call with \`cursor: "${nextCursor}"\`.*`, "");
+  }
+
+  lines.push(
+    "---",
+    `Source: ${DAL_SOURCE_LABEL} (${DAL_SOURCE_URL})`,
+    ATTRIBUTION_TAG
+  );
+  return lines.join("\n");
+}
 
 // --- McKinney branch (v0.3) -------------------------------------------
 
@@ -554,7 +733,7 @@ function formatResults(p, nextCursor) {
 
   const lines = [
     `# Fort Worth Permits: ${parts.join(", ") || "recent"} -- ${p.count} permit${p.count === 1 ? "" : "s"}`,
-    "> Coverage: Fort Worth only (Dallas permit feeds are stale/dead, not wired -- see project plan).",
+    '> Coverage: Fort Worth only (default city). Dallas, McKinney, and Arlington are available via `city`.',
     "",
   ];
 

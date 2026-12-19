@@ -77,6 +77,10 @@ const CHECKS = [
     url: `${ARCGIS.fortWorthPermits.url}?f=json`,
   },
   {
+    source: "SODA www.dallasopendata.com (building permits)",
+    url: `${SODA.dallas.base}/resource/${SODA.dallas.permits.id}.json?$limit=1`,
+  },
+  {
     source: "ArcGIS Fort Worth Code Violations",
     url: `${ARCGIS.fortWorthCodeViolations.url}?f=json`,
   },
