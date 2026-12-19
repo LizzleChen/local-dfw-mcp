@@ -8,6 +8,16 @@ permits/code-cases entries, the Denton crime (CKAN) entry, and the Arlington
 permits/code-cases/ROW-closures entries were confirmed live on 2026-07-15.
 Machine-readable twin: `lib/sources.js`.
 
+**Freshness sweep 2026-12-19** (newest-record date per wired source, not
+catalog metadata): Dallas 311 + police, Fort Worth permits/code/crime/
+accidents, McKinney code + permits, Arlington permits/code/ROW, Denton crime,
+and TxDOT projects were all current to within 1–6 days; TxDOT AADT's latest
+count year is 2025. **Exception:** Dallas ROW closures (`xd3q-ipis` /
+`bw6g-a3ur`) stopped at `createddate` 2026-11-10 (rows last refreshed
+2026-11-19) after ~1,000+ permits/month. `dfw_traffic` now flags that lag in
+`notes`. Irving permits are still frozen at 2025-02-28. The TxGIO StratMap
+parcels host (`dfw_appraisal`) returned HTTP 500 server-wide that day.
+
 ## Shipped (verified)
 
 | Tool | Source | ID / layer | Freshness evidence (2026-07-06) |
