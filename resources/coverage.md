@@ -37,14 +37,14 @@ Worth nor Denton has its own ground-truth city-limits polygon (only Dallas
 does) -- routing for those two is decided entirely by the explicit `city`
 argument.
 
-## City-scoped tools — Fort Worth + McKinney + Arlington (v0.2 / v0.3)
+## City-scoped tools — Fort Worth + Dallas + McKinney + Arlington
 
 `dfw_permits`, `dfw_code_cases`, and `dfw_crime`'s `city: "fortworth"` /
-`city: "denton"` branches query City of Fort Worth / McKinney / Arlington /
-Denton Open Data. Dallas is deliberately NOT wired for permits/code-cases
-(Dallas's permit feeds are stale/dead and its code-case publication stalled
-2025-01-31 -- see `dfw://datasets/index`); any `city` value other than the
-wired ones (including `"dallas"`) is refused with an explicit "not covered"
+`city: "denton"` branches query City of Fort Worth / Dallas / McKinney /
+Arlington / Denton Open Data. Dallas is wired for **permits only**
+(`city: "dallas"`, Socrata `e7gq-4sah`, revived 2026-12); Dallas code cases
+are NOT wired (publication stalled 2025-01-31 -- see `dfw://datasets/index`),
+and `dfw_code_cases` refuses `city: "dallas"` with an explicit "not covered"
 message, never a best-effort query.
 
 - **`dfw_permits`** — Fort Worth addresses are **componentized upstream**
@@ -65,7 +65,14 @@ message, never a best-effort query.
   Arlington's Issued Permits layer; `FOLDERNAME` IS a single string address
   (like McKinney, unlike Fort Worth). Issued permits only — a separate,
   smaller Permit Applications layer exists upstream but is deliberately not
-  wired (see `dfw://datasets/index`).
+  wired (see `dfw://datasets/index`). **Dallas (`city: "dallas"`)** queries
+  the City of Dallas "Building Permits" Socrata dataset (issued permits,
+  2018-present, updated daily); `address` contains-matches the single-string
+  `street_address`. The upstream `issued_date` is TEXT (`MM/DD/YY`), so the
+  tool sorts/filters by a substring-built `YYMMDD` key. No status field
+  (`status` is ignored with a note) and valuation is almost never published.
+  An unfiltered browse notes when the newest permit is >14 days old (feed
+  paused).
 - **`dfw_code_cases`** — Fort Worth's `Violation_Address` IS a single string
   field (not componentized), so a normal contains-match address filter works.
   **McKinney (`city: "mckinney"`, v0.3)** queries McKinney's Code Enforcement
@@ -112,7 +119,7 @@ Four sources, each with **different** coverage -- do not blur them:
 | Kind | Coverage | Source |
 |---|---|---|
 | `incidents` | **Fort Worth ONLY** -- no other DFW city publishes a keyless live incident feed | City of Fort Worth "Current Traffic Accidents" (ArcGIS, small rolling table) |
-| `closures` | **Dallas + Arlington** (v0.3), merged by default and labeled per-result with `city` | City of Dallas right-of-way (ROW) permits (Socrata, line + point permits merged) + City of Arlington ROW Permits Issued (ArcGIS, on-prem) |
+| `closures` | **Dallas + Arlington** (v0.3), merged by default and labeled per-result with `city` | City of Dallas right-of-way (ROW) permits + Traffic Control Permits (ArcGIS, line + point layers merged; traffic control rows carry `lanes_closed`) + City of Arlington ROW Permits Issued (ArcGIS, on-prem) |
 | `counts` | Dallas, Tarrant, Collin, Denton counties | TxDOT 5-Year Statewide AADT Traffic Counts (ArcGIS). No road-name field -- `search` is ignored with a note. |
 | `projects` | Dallas, Tarrant, Collin, Denton counties | TxDOT Projects Info (ArcGIS). `search` matches the highway number (`HWY_NBR`). |
 
@@ -151,9 +158,6 @@ reasoning.
 
 ## Not covered yet
 
-- **Dallas building permits**: every current City of Dallas permit feed is
-  ~20 months stale — not wired. `dfw_permits` ships Fort Worth + McKinney +
-  Arlington (v0.2 / v0.3). See `dfw://datasets/index`.
 - **Dallas code-compliance cases**: newest Dallas dataset stale since
   2025-01-31 — not wired. `dfw_code_cases` ships Fort Worth + McKinney +
   Arlington (v0.2 / v0.3).

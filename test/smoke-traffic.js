@@ -37,6 +37,22 @@ for (const kind of KINDS) {
   }
 }
 
+// Dallas closures -- dedicated check that the feed is current (it stalled
+// once on the Socrata copies) and that traffic control permits come through.
+try {
+  const start = Date.now();
+  const res = await dfwTraffic.handler({ kind: "closures", city: "dallas", limit: 50 });
+  if (res.isError) throw new Error(res.content[0].text.slice(0, 300));
+  const json = JSON.parse(res.content[1].text);
+  if (json.count === 0) throw new Error("zero Dallas closures is implausible");
+  if (json.notes.length) throw new Error(`unexpected notes: ${json.notes.join(" | ")}`);
+  const tc = json.results.filter((r) => r.lanes_closed);
+  console.log(`OK: closures city=dallas count=${json.count} newest=${json.results[0].created} traffic-control=${tc.length} in ${Date.now() - start}ms`);
+} catch (err) {
+  failures++;
+  console.error(`FAIL (closures city=dallas): ${err?.message ?? err}`);
+}
+
 // Arlington closures branch (v0.3) -- dedicated check since the generic loop
 // above uses the default (Dallas + Arlington merged) closures query, which
 // may not always surface an Arlington row on top.

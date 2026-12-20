@@ -15,7 +15,11 @@ and TxDOT projects were all current to within 1–6 days; TxDOT AADT's latest
 count year is 2025. **Exception:** Dallas ROW closures (`xd3q-ipis` /
 `bw6g-a3ur`) stopped at `createddate` 2026-11-10 (rows last refreshed
 2026-11-19) after ~1,000+ permits/month. `dfw_traffic` now flags that lag in
-`notes`. Irving permits are still frozen at 2025-02-28. The TxGIO StratMap
+`notes`. **Resolved same day:** the ArcGIS originals of those two datasets
+(`ROW/FeatureServer/0,1` on the Dallas AGOL org) were current to 2026-12-16,
+so `dfw_traffic` now reads them instead, plus the Dallas Traffic Control
+Permits layers (current to 2026-12-18). Also found that day: Dallas building
+permits (`e7gq-4sah`) revived — now wired into `dfw_permits`. Irving permits are still frozen at 2025-02-28. The TxGIO StratMap
 parcels host (`dfw_appraisal`) returned HTTP 500 server-wide that day.
 
 ## Shipped (verified)
@@ -34,16 +38,17 @@ parcels host (`dfw_appraisal`) returned HTTP 500 server-wide that day.
 | `dfw_events` (tier 1) | CivicPlus calendar RSS (`/RSSFeed.aspx?ModID=58&CID=All-calendar.xml`) | `dallasparks.org` (Dallas Parks & Rec — **no citywide Dallas feed exists**), `garlandtx.gov`, `friscotexas.gov`, `cityofmesquite.com` | All four verified live 2026-07-07 (HTTP 200; 10-105 KB; populated `calendarEvent:*` tags, stable `Calendar.aspx?EID=` links). Probed and rejected: Irving (redirect → 403), Plano (different CMS), Fort Worth + Arlington (bot-block 403). CMS feeds churn — all four are in `dfw_health`. |
 | `dfw_events` (tier 2) | Ticketmaster Discovery API | `app.ticketmaster.com/discovery/v2/events.json`, DMA 222 (Dallas-Fort Worth) | Optional `DFW_TICKETMASTER_API_KEY` (free, 5000 calls/day / 5 rps); keyless installs get city calendars + a hint. Every event links its ticketmaster.com page (attribution). Commercial ToS: personal/non-resale API use — re-read terms before any hosted redistribution. |
 | `dfw_traffic` (incidents) | City of Fort Worth Open Data (ArcGIS) | `CFW_Current_Traffic_Accidents/FeatureServer/0` (services5.arcgis.com/3ddLCBXe1bRt7mzj) | Live-verified 2026-07-08: `UpdateTime` matched same-day; small rolling table (4 active records at verification time). Fort Worth only. |
-| `dfw_traffic` (closures) | Dallas Open Data (Socrata) + City of Arlington Open Data (ArcGIS, on-prem, v0.3) | `xd3q-ipis` (line/block-range ROW permits), `bw6g-a3ur` (point/address ROW permits); `OD_Transportation/MapServer/9` ("ROW Permits Issued", gis2.arlingtontx.gov) | Live-verified 2026-07-08 (Dallas) / 2026-07-15 (Arlington): Dallas both return current (2026) `createddate` rows; Arlington 23,971 rows, max `UpdatedInGIS` 2026-07-15 (turned out to be a batch-sync timestamp, not per-record — see detail below). Dallas + Arlington, merged and labeled by `city`. See detail below — Dallas's IDs are NOT the plan doc's original ones. |
+| `dfw_traffic` (closures) | City of Dallas (ArcGIS, AGOL org `rwnOSbfKSwyTBcwN`, since 2026-12-19; was Socrata) + City of Arlington Open Data (ArcGIS, on-prem, v0.3) | Dallas: `ROW/FeatureServer/1` (line ROW permits), `ROW/FeatureServer/0` (point ROW permits), `Traffic_Control_Permits/FeatureServer/0,1` (lane closures, issued only); formerly Socrata `xd3q-ipis` / `bw6g-a3ur` (stalled 2026-11-10). Arlington: `OD_Transportation/MapServer/9` ("ROW Permits Issued", gis2.arlingtontx.gov) | Live-verified 2026-07-08 (Dallas) / 2026-07-15 (Arlington): Dallas both return current (2026) `createddate` rows; Arlington 23,971 rows, max `UpdatedInGIS` 2026-07-15 (turned out to be a batch-sync timestamp, not per-record — see detail below). Dallas + Arlington, merged and labeled by `city`. See detail below — Dallas's IDs are NOT the plan doc's original ones. |
 | `dfw_traffic` (counts) | TxDOT Open Data (ArcGIS) | `TxDOT_5_Year_Statewide_AADT_Traffic_Counts/FeatureServer/0` (services.arcgis.com/KTcxiTD9dsQw4r7Z) | Live-verified 2026-07-08: 3210 Dallas-county records, `LATEST_AADT_YR` 2025. County field `CNTY_NM` is title case. No road-name field. |
 | `dfw_traffic` (projects) | TxDOT Open Data (ArcGIS) | `TxDOT_Projects_Info/FeatureServer/0` (services.arcgis.com/KTcxiTD9dsQw4r7Z) | Live-verified 2026-07-08: non-zero records in all 4 core counties (419 Dallas, 282 Tarrant, 298 Collin, 234 Denton). `COUNTY_NAME` is title case; `HWY_NBR` is a usable free-text search field. |
-| `dfw_permits` (Fort Worth-first, v0.2) | City of Fort Worth Open Data (ArcGIS) | `CFW_Open_Data_Development_Permits_View/FeatureServer/0` (services5.arcgis.com/3ddLCBXe1bRt7mzj) | Live-verified 2026-07-14: 1,600,274 rows, newest `File_Date` same-day (2026-07-14). Fort Worth only; Dallas remains stale/unwired (see below). |
+| `dfw_permits` (Fort Worth-first, v0.2) | City of Fort Worth Open Data (ArcGIS) | `CFW_Open_Data_Development_Permits_View/FeatureServer/0` (services5.arcgis.com/3ddLCBXe1bRt7mzj) | Live-verified 2026-07-14: 1,600,274 rows, newest `File_Date` same-day (2026-07-14). Fort Worth only. |
 | `dfw_code_cases` (Fort Worth-first, v0.2) | City of Fort Worth Open Data (ArcGIS) | `CFW_Open_Data_Code_Violations_Table_view/FeatureServer/0` (services5.arcgis.com/3ddLCBXe1bRt7mzj) | Live-verified 2026-07-14: 65,718 rows, newest `Case_Created_Date` 2026-06-16. Fort Worth only; Dallas remains stalled/unwired (see below). |
 | `dfw_crime` (`city="fortworth"`, v0.2) | City of Fort Worth Open Data (ArcGIS) | `CFW_Open_Data_Police_Crime_Data_Table_view/FeatureServer/0` (services5.arcgis.com/3ddLCBXe1bRt7mzj) | Live-verified 2026-07-14: 1,449,465 rows, newest `Reported_Date` 2026-07-12. Explicit-`city`-only branch alongside the unchanged Dallas default. |
 | `dfw_code_cases` (`city="mckinney"`, v0.3) | City of McKinney Open Data (ArcGIS, on-prem) | `MapServices/CodeServices/MapServer/1` ("Code Enforcement Cases") (maps.mckinneytexas.org) | Live-verified 2026-07-15: 166,053 rows, max `OpenDate` 2026-07-14. Address is a single string field. |
 | `dfw_permits` (`city="mckinney"`, v0.3) | City of McKinney Open Data (ArcGIS, on-prem) | `MapServices/EnergovRecords/MapServer/0` ("Energov Records") (maps.mckinneytexas.org) | Live-verified 2026-07-15: 328,308 rows, live through the current month (2026-07 case numbers) but NO date field — `address` required, see detail below. |
 | `dfw_crime` (`city="denton"`, v0.3) | City of Denton Open Data (CKAN, OpenGov-managed) | `denton-crime-data` package, datastore resource `34f60f26-b458-48d0-9e40-d4f83fee3563` (data.cityofdenton.com) | Live-verified 2026-07-15: 77,979 records, 2019-11-06 → present, max `"Date/Time"` = `"2026-07-14 16:45"`. |
 | `dfw_events` (tier 1, McKinney, v0.3) | CivicPlus calendar RSS | `mckinneytexas.org/RSSFeed.aspx?ModID=58&CID=All-calendar.xml` | Live-verified 2026-07-15: HTTP 200, 41 items, same CivicPlus labeled description fields as the other feeds. |
+| `dfw_permits` (`city="dallas"`, 2026-12) | Dallas Open Data (Socrata) | `e7gq-4sah` — "Building Permits" | Live-verified 2026-12-19: 402,283 rows, `issued_date` 2018-01-01 → 2026-12-18. Revived Accela-fed feed (was dead at 2019-12-31). `issued_date` is TEXT `MM/DD/YY` — see "Dallas building permits" below. |
 | `dfw_permits` (`city="arlington"`, v0.3) | City of Arlington Open Data (ArcGIS, on-prem) | `OD_Property/MapServer/1` ("Issued Permits") (gis2.arlingtontx.gov) | Live-verified 2026-07-15: 18,952 rows, max `ISSUEDATE` 2026-07-14. `FOLDERNAME` is a single string address field. Sibling `OD_Property/MapServer/9` ("Permit Applications", 426 rows) exists but is NOT wired. |
 | `dfw_code_cases` (`city="arlington"`, v0.3) | City of Arlington Open Data (ArcGIS, on-prem) | `OD_Community/MapServer/6` ("Code Complaint") (gis2.arlingtontx.gov) | Live-verified 2026-07-15: 66,559 rows, max `LastUpdateAmanda` 2026-07-14. `FOLDERNAME` is a single string address field. |
 
@@ -100,8 +105,24 @@ coverage; there is deliberately no forced common schema (each result carries a
   `CreationTime`/`UpdateTime` (epoch ms). `City`/`State`/`Zip`/
   `Location_Description`/`SubType_` are usually null. Fort Worth only — no
   other DFW city publishes a keyless live incident feed.
+- **Closures — Dallas: SWITCHED TO ArcGIS 2026-12-19.** The Socrata copies
+  below stalled at `createddate` 2026-11-10; their ArcGIS originals
+  (`services2.arcgis.com/rwnOSbfKSwyTBcwN/.../ROW/FeatureServer/0` points,
+  65,132 rows; `/1` lines, 23,463 rows) carry the same schema in UPPERCASE
+  with epoch-ms dates and were current (max `CREATEDDATE` 2026-12-16/15).
+  Added alongside them: **Traffic Control Permits**
+  (`Traffic_Control_Permits/FeatureServer/0` points 621 rows, `/1` lines
+  4,086 rows, max `CREATEDDATE` 2026-12-18), which add
+  `ROWNUMBEROFLANESCLOSED` (`"1 (One)"`…`"5 or More"`, `"Entire Street"`)
+  and `TCREASONFORJOB`; `STATUSDESCRIPTION` includes pre-issuance
+  `"Payment Requested"`/`"Payment Received"` rows, so the tool filters to
+  `'Issued'`. Found via an AGOL org search for "permit". The city's
+  Salesforce ROW portal (`rowmanagement.dallascityhall.com`) carries the
+  same data but is deliberately NOT used (its guest search endpoint accepts
+  a raw client-supplied SOQL `whereClause`). The notes below describe the
+  former Socrata source.
 - **Closures — Dallas right-of-way (ROW) permits** (Socrata, two datasets
-  merged, tagged `geometry_type: "line"|"point"`):
+  merged, tagged `geometry_type: "line"|"point"`; superseded, see above):
   - **Corrected dataset IDs** — the plan doc's original IDs (`yi5a-ym5z` for
     lines, `xum9-x6px` for points) are **dead empty shell views with zero
     columns** (confirmed live 2026-07-08). The tool uses the underlying
@@ -389,10 +410,34 @@ calendar remains excluded — it bot-blocks plain fetches the same way Fort
 Worth's does (see `EVENTS_RSS` comment in `lib/sources.js`) — so `dfw_events`
 still has no Arlington coverage.
 
-### Dallas building permits — still EXCLUDED (stale sources only; Fort Worth ships instead, see above)
+### Dallas building permits — SHIPPED 2026-12 (Socrata `e7gq-4sah` revived)
 
-- Socrata `e7gq-4sah` ("Building Permits"): **dead** — max `issued_date` =
-  `2019-12-31` despite fresh catalog metadata.
+**Re-verified 2026-12-19:** `e7gq-4sah` is live again, now fed daily from the
+City's Accela ("DallasNow") system — 402,283 rows, `issued_date` 2018-01-01 →
+2026-12-18 (prior day), ~5k permits/month through 2026, `permit_number`
+unique. Wired as `dfw_permits` `city: "dallas"`. Gotchas (all live-confirmed):
+
+- `issued_date` is **TEXT** `MM/DD/YY`. `max()` / `$order` on it are
+  lexicographic (`max` returns `"12/31/25"` while the true newest is
+  `12/18/26`), and `to_floating_timestamp()` rejects it as a type mismatch.
+  `substring()` works in both `$order` and `$where`: the tool orders by
+  `YY DESC, MM DESC, DD DESC, permit_number DESC` and filters `since_date`
+  with `YY||MM||DD >= 'YYMMDD'` (count-verified: 1,010 rows ≥ 12/15/26 =
+  the sum of the four per-day counts).
+- `value` is null on ~99.8% of 2026 rows; `land_use`/`contractor` mostly
+  null; `mapsco` always null. No status column (all rows are issued).
+- `permit_type` vocabulary changed at the Accela cutover (pre: `"Building
+  (BU) Single Family  Renovation"`, post: `"Residential Alteration Addition
+  Permit"`) — contains-match only. `permit_type` is matched on its own
+  (matching `work_description` too over-matched: "demolition" hit plumbing
+  permits whose text said "avoid demolition").
+- `street_address` is a single string, sometimes suffixed `", Dallas, TX"`
+  (stripped for display).
+
+History (superseded by the above):
+
+- Socrata `e7gq-4sah` ("Building Permits"): was **dead** as of 2026-07 — max
+  `issued_date` = `2019-12-31` despite fresh catalog metadata.
 - ArcGIS fallback probe (2026-07-06, AGOL owner
   `jeffery.danielson@dallascityhall.com_DallasGIS`):
   - "New Permits 1971-2024" →
@@ -400,9 +445,10 @@ still has no Arlington coverage.
     max `ISSUE_DATE` = **2024-11-12** (~20 months stale).
   - "Building Permits for Fiscal Year 2023 to 2024" →
     `.../T_BU_Permits_FY2023_24/FeatureServer/0` — FY23-24 snapshot, not current.
-- Decision: `SODA.dallas.permits` / `ARCGIS.dallasPermits` remain
-  `verified: false` in `lib/sources.js` (`requireVerified` guard) and are
-  never queried. `dfw_permits` ships Fort Worth-only (v0.2, see above) --
+- Decision at the time (2026-07): `SODA.dallas.permits` / `ARCGIS.dallasPermits`
+  stayed `verified: false` in `lib/sources.js` (`requireVerified` guard) and
+  were never queried (`SODA.dallas.permits` flipped to `verified: true` on
+  2026-12-19; the ArcGIS snapshot stays unverified). `dfw_permits` ships Fort Worth-only (v0.2, see above) --
   Dallas is not "fixed", just left unwired. Shipping a permit tool on a
   20-month-stale layer would silently mislead users.
 

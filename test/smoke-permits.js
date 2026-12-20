@@ -14,9 +14,19 @@ try {
   const r = json.results[0];
   console.log(`  sample: ${r.permit_no} ${r.permit_type} @ ${r.address} filed ${r.file_date} status=${r.status}`);
 
-  const refused = await dfwPermits.handler({ city: "dallas", street: "Main" });
-  if (!refused.structuredContent?.not_covered) throw new Error("city=dallas should be refused, was not");
-  console.log("  city=dallas correctly refused (not_covered=true)");
+  const dalStart = Date.now();
+  const dalRes = await dfwPermits.handler({ city: "dallas", limit: 5 });
+  if (dalRes.isError) throw new Error(dalRes.content[0].text.slice(0, 300));
+  const dalJson = JSON.parse(dalRes.content[1].text);
+  if (dalJson.count === 0) throw new Error("dallas: zero recent permits is implausible -- feed may have died again");
+  if (dalJson.notes.some((n) => /paused/.test(n))) throw new Error(`dallas: ${dalJson.notes.join(" ")}`);
+  const dr = dalJson.results[0];
+  console.log(`permits smoke: dallas recent -> ${dalJson.count} permits in ${Date.now() - dalStart}ms`);
+  console.log(`  sample: ${dr.permit_no} ${dr.permit_type} @ ${dr.address} issued ${dr.issued_date}`);
+  const dalAddr = await dfwPermits.handler({ city: "dallas", address: "Ridgeside Dr", limit: 3 });
+  const dalAddrJson = JSON.parse(dalAddr.content[1].text);
+  if (dalAddrJson.count === 0) throw new Error('dallas: zero permits for "Ridgeside Dr" is implausible');
+  console.log(`  dallas address="Ridgeside Dr" -> ${dalAddrJson.count} permits, newest ${dalAddrJson.results[0].issued_date}`);
 
   const mckStart = Date.now();
   const mckRes = await dfwPermits.handler({ city: "mckinney", address: "216 W Virginia St", limit: 5 });

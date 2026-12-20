@@ -1,7 +1,7 @@
 /**
  * Offline handler tests for dfw_traffic using undici's MockAgent: incidents
- * (Fort Worth ArcGIS), closures (Dallas ROW permits, 2 Socrata datasets
- * merged), counts (TxDOT AADT), projects (TxDOT Projects Info), the "all"
+ * (Fort Worth ArcGIS), closures (Dallas ROW permits, 2 ArcGIS layers
+ * merged, + Dallas Traffic Control Permits), counts (TxDOT AADT), projects (TxDOT Projects Info), the "all"
  * merge, and the verified:false guard. No network.
  */
 import { test, before, after, beforeEach } from "node:test";
@@ -44,20 +44,36 @@ function mockIncidents(attrsList, status = 200) {
     .persist();
 }
 
-function mockRowLines(records, status = 200) {
+// Dallas ROW + Traffic Control layers all live on services2.arcgis.com.
+// Returns the decoded query strings seen, so tests can assert on `where`.
+function mockDallasLayer(servicePath, attrsList, status = 200) {
+  const seen = [];
   mockAgent
-    .get("https://www.dallasopendata.com")
-    .intercept({ path: (p) => p.startsWith("/resource/xd3q-ipis.json"), method: "GET" })
-    .reply(status, status === 200 ? records : "server error", { headers: { "content-type": "application/json" } })
+    .get("https://services2.arcgis.com")
+    .intercept({
+      path: (p) => {
+        if (!p.includes(`/rest/services/${servicePath}/query`)) return false;
+        seen.push(decodeURIComponent(p.replace(/\+/g, " ")));
+        return true;
+      },
+      method: "GET",
+    })
+    .reply(
+      status,
+      status === 200 ? { features: attrsList.map((attributes) => ({ attributes })) } : "server error",
+      { headers: { "content-type": "application/json" } }
+    )
     .persist();
+  return seen;
 }
 
-function mockRowPoints(records, status = 200) {
-  mockAgent
-    .get("https://www.dallasopendata.com")
-    .intercept({ path: (p) => p.startsWith("/resource/bw6g-a3ur.json"), method: "GET" })
-    .reply(status, status === 200 ? records : "server error", { headers: { "content-type": "application/json" } })
-    .persist();
+const mockRowLines = (attrs, status) => mockDallasLayer("ROW/FeatureServer/1", attrs, status);
+const mockRowPoints = (attrs, status) => mockDallasLayer("ROW/FeatureServer/0", attrs, status);
+function mockTrafficControl(points = [], lines = [], status = 200) {
+  return [
+    mockDallasLayer("Traffic_Control_Permits/FeatureServer/0", points, status),
+    mockDallasLayer("Traffic_Control_Permits/FeatureServer/1", lines, status),
+  ];
 }
 
 function mockArlingtonRow(attrsList, status = 200) {
@@ -104,17 +120,27 @@ const FW_INCIDENTS = [
 ];
 
 const ROW_LINE_RECORD = {
-  objectid: "1001", externalfilenum: "ROW2026-0001", permittype: "Street Cut",
-  statusdescription: "Active", createddate: "2026-07-01T00:00:00.000",
-  locationnames: "Main St from Elm to Commerce", rowreasonforjob: "Utility repair",
-  rowimprovementrepair: "Water line",
+  EXTERNALFILENUM: "ROW2026-0001", PERMITTYPE: "Right of Way Permit",
+  STATUSDESCRIPTION: "Issued", CREATEDDATE: Date.parse("2026-07-01T00:00:00Z"),
+  ROWESTIMATEDCOMPLETIONDATE: Date.parse("2026-08-01T00:00:00Z"),
+  LOCATIONNAMES: "3500-3600   DIXON AVE", ROWREASONFORJOB: "Utility repair",
+  ROWIMPROVEMENTREPAIR: "Water line",
 };
 
 const ROW_POINT_RECORD = {
-  objectid: "2002", externalfilenum: "ROW2026-0002", permittype: "Sidewalk Closure",
-  statusdescription: "Active", createddate: "2026-07-02T00:00:00.000",
-  locationnames: "123 Elm St", rowreasonforjob: "Sidewalk repair",
-  rowimprovementrepair: "Sidewalk",
+  EXTERNALFILENUM: "ROW2026-0002", PERMITTYPE: "Right of Way Permit",
+  STATUSDESCRIPTION: "In Warranty", CREATEDDATE: Date.parse("2026-07-02T00:00:00Z"),
+  LOCATIONNAMES: "123 ELM ST, DALLAS, 75201", ROWREASONFORJOB: "Sidewalk repair",
+  ROWIMPROVEMENTREPAIR: "Sidewalk",
+};
+
+const TC_LINE_RECORD = {
+  EXTERNALFILENUM: "TC-2026-512418", PERMITTYPE: "Traffic Control Permit",
+  STATUSDESCRIPTION: "Issued", CREATEDDATE: Date.parse("2026-07-03T00:00:00Z"),
+  ROWREQUESTEDSTARTDATE: Date.parse("2026-07-05T00:00:00Z"),
+  ROWESTIMATEDCOMPLETIONDATE: Date.parse("2026-09-01T00:00:00Z"),
+  TCREASONFORJOB: "Road Repair Work", ROWNUMBEROFLANESCLOSED: "1 (One)",
+  LOCATIONNAMES: "2700-2800   LEE ST",
 };
 
 const ARLINGTON_ROW_RECORD = {
@@ -150,6 +176,7 @@ test("dfw_traffic: kind=incidents with city=dallas is refused, no network call",
 test("dfw_traffic: kind=closures merges both Dallas ROW permit datasets (+ Arlington, empty here)", async () => {
   mockRowLines([ROW_LINE_RECORD]);
   mockRowPoints([ROW_POINT_RECORD]);
+  mockTrafficControl();
   mockArlingtonRow([]);
   const res = await dfwTraffic.handler({ kind: "closures", limit: 25 });
   const payload = JSON.parse(res.content[1].text);
@@ -164,9 +191,10 @@ test("dfw_traffic: kind=closures merges both Dallas ROW permit datasets (+ Arlin
   assert.ok(!payload.notes.some((n) => /approximat/i.test(n)));
 });
 
-test("dfw_traffic: kind=closures degrades gracefully when one Socrata dataset errors", async () => {
+test("dfw_traffic: kind=closures degrades gracefully when one Dallas ROW layer errors", async () => {
   mockRowLines([ROW_LINE_RECORD], 500);
   mockRowPoints([ROW_POINT_RECORD]);
+  mockTrafficControl();
   mockArlingtonRow([]);
   const res = await dfwTraffic.handler({ kind: "closures", limit: 25 });
   const payload = JSON.parse(res.content[1].text);
@@ -176,9 +204,10 @@ test("dfw_traffic: kind=closures degrades gracefully when one Socrata dataset er
 });
 
 test("dfw_traffic: kind=closures notes a paused Dallas feed when browsing and the newest row is stale", async () => {
-  const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  mockRowLines([{ ...ROW_LINE_RECORD, createddate: old }]);
-  mockRowPoints([{ ...ROW_POINT_RECORD, createddate: old }]);
+  const old = Date.now() - 30 * 86_400_000;
+  mockRowLines([{ ...ROW_LINE_RECORD, CREATEDDATE: old }]);
+  mockRowPoints([{ ...ROW_POINT_RECORD, CREATEDDATE: old }]);
+  mockTrafficControl();
   mockArlingtonRow([]);
   const res = await dfwTraffic.handler({ kind: "closures", limit: 25 });
   const payload = JSON.parse(res.content[1].text);
@@ -186,9 +215,10 @@ test("dfw_traffic: kind=closures notes a paused Dallas feed when browsing and th
 });
 
 test("dfw_traffic: kind=closures has no paused-feed note for a fresh feed or a filtered search", async () => {
-  const fresh = new Date(Date.now() - 86_400_000).toISOString();
-  mockRowLines([{ ...ROW_LINE_RECORD, createddate: fresh }]);
-  mockRowPoints([{ ...ROW_POINT_RECORD, createddate: fresh }]);
+  const fresh = Date.now() - 86_400_000;
+  mockRowLines([{ ...ROW_LINE_RECORD, CREATEDDATE: fresh }]);
+  mockRowPoints([{ ...ROW_POINT_RECORD, CREATEDDATE: fresh }]);
+  mockTrafficControl();
   mockArlingtonRow([]);
   let payload = JSON.parse((await dfwTraffic.handler({ kind: "closures", limit: 25 })).content[1].text);
   assert.ok(!payload.notes.some((n) => /paused/.test(n)));
@@ -196,9 +226,44 @@ test("dfw_traffic: kind=closures has no paused-feed note for a fresh feed or a f
   // Old rows matched by a search are expected, not a feed-lag signal.
   mockRowLines([ROW_LINE_RECORD]);
   mockRowPoints([ROW_POINT_RECORD]);
+  mockTrafficControl();
   mockArlingtonRow([]);
   payload = JSON.parse((await dfwTraffic.handler({ kind: "closures", search: "ELM", limit: 25 })).content[1].text);
   assert.ok(!payload.notes.some((n) => /paused/.test(n)));
+});
+
+test("dfw_traffic: kind=closures city=dallas includes issued traffic control permits with lanes closed", async () => {
+  mockRowLines([ROW_LINE_RECORD]);
+  mockRowPoints([ROW_POINT_RECORD]);
+  const [tcPointsSeen, tcLinesSeen] = mockTrafficControl([], [TC_LINE_RECORD]);
+  const res = await dfwTraffic.handler({ kind: "closures", city: "dallas", limit: 25 });
+  const payload = JSON.parse(res.content[1].text);
+  assert.equal(payload.count, 3);
+  const tc = payload.results[0]; // newest CREATEDDATE first
+  assert.equal(tc.permit_number, "TC-2026-512418");
+  assert.equal(tc.lanes_closed, "1 (One)");
+  assert.equal(tc.reason, "Road Repair Work");
+  assert.equal(tc.created, "2026-07-03T00:00:00.000Z");
+  assert.equal(tc.source, "City of Dallas -- Traffic Control Permits");
+  assert.match(res.content[0].text, /## Traffic control TC-2026-512418/);
+  assert.match(res.content[0].text, /\*\*Lanes closed:\*\* 1 \(One\)/);
+  // Pre-issuance "Payment Requested/Received" rows are filtered upstream.
+  assert.match(tcPointsSeen[0], /STATUSDESCRIPTION = 'Issued'/);
+  assert.match(tcLinesSeen[0], /STATUSDESCRIPTION = 'Issued'/);
+  // ROW rows keep their ROW reason; epoch dates become ISO strings.
+  const row = payload.results.find((r) => r.permit_number === "ROW2026-0001");
+  assert.equal(row.reason, "Utility repair");
+  assert.equal(row.estimated_completion, "2026-08-01T00:00:00.000Z");
+  assert.match(row.source_url, /services2\.arcgis\.com\/.*\/ROW\/FeatureServer\/1$/);
+});
+
+test("dfw_traffic: kind=closures search contains-matches LOCATIONNAMES on the ArcGIS ROW layers", async () => {
+  const seen = mockRowLines([ROW_LINE_RECORD]);
+  mockRowPoints([]);
+  mockTrafficControl();
+  await dfwTraffic.handler({ kind: "closures", city: "dallas", search: "dixon", limit: 5 });
+  assert.match(seen[0], /UPPER\(LOCATIONNAMES\) LIKE '%DIXON%'/);
+  assert.match(seen[0], /orderByFields=CREATEDDATE DESC/);
 });
 
 // --- closures: Arlington (v0.3) -----------------------------------------
@@ -237,6 +302,7 @@ test("dfw_traffic: kind=closures with city=fortworth is refused (not a closures 
 test("dfw_traffic: kind=closures merges Dallas + Arlington and labels each result's city", async () => {
   mockRowLines([ROW_LINE_RECORD]);
   mockRowPoints([ROW_POINT_RECORD]);
+  mockTrafficControl();
   mockArlingtonRow([ARLINGTON_ROW_RECORD]);
   const res = await dfwTraffic.handler({ kind: "closures", limit: 25 });
   const payload = JSON.parse(res.content[1].text);
@@ -313,6 +379,7 @@ test('dfw_traffic: kind=all merges incidents + closures, and notes counts/projec
   mockIncidents([FW_INCIDENTS[0]]);
   mockRowLines([ROW_LINE_RECORD]);
   mockRowPoints([ROW_POINT_RECORD]);
+  mockTrafficControl();
   mockArlingtonRow([]);
   const res = await dfwTraffic.handler({ kind: "all", limit: 25 });
   const payload = JSON.parse(res.content[1].text);

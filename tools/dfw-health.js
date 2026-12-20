@@ -55,12 +55,16 @@ const CHECKS = [
     url: `${ARCGIS.fortWorthAccidents.url}?f=json`,
   },
   {
-    source: "SODA www.dallasopendata.com (ROW permits, lines)",
-    url: `${SODA.dallas.base}/resource/${SODA.dallas.rowPermitsLines.id}.json?$limit=1`,
+    source: "ArcGIS Dallas ROW Permits (lines)",
+    url: `${ARCGIS.dallasRowLines.url}?f=json`,
   },
   {
-    source: "SODA www.dallasopendata.com (ROW permits, points)",
-    url: `${SODA.dallas.base}/resource/${SODA.dallas.rowPermitsPoints.id}.json?$limit=1`,
+    source: "ArcGIS Dallas ROW Permits (points)",
+    url: `${ARCGIS.dallasRowPoints.url}?f=json`,
+  },
+  {
+    source: "ArcGIS Dallas Traffic Control Permits",
+    url: `${ARCGIS.dallasTrafficControlLines.url}?f=json`,
   },
   {
     source: "ArcGIS TxDOT 5-Year Statewide AADT",
@@ -75,6 +79,10 @@ const CHECKS = [
   {
     source: "ArcGIS Fort Worth Development Permits",
     url: `${ARCGIS.fortWorthPermits.url}?f=json`,
+  },
+  {
+    source: "SODA www.dallasopendata.com (building permits)",
+    url: `${SODA.dallas.base}/resource/${SODA.dallas.permits.id}.json?$limit=1`,
   },
   {
     source: "ArcGIS Fort Worth Code Violations",
