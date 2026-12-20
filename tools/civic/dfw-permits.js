@@ -21,7 +21,9 @@ import { refusalResult } from "../../lib/register.js";
  * Fort Worth addresses are COMPONENTIZED upstream -- there is no single situs
  * string field (Full_Street_Address is usually null). Search is therefore
  * `street` (contains-match on Street_Name) + optional `addr_no` (exact match),
- * never a contains-match against one combined address string.
+ * never a contains-match against one combined address string. The layer
+ * also repeats a permit once per parcel it touches; those copies are merged
+ * into one result (see fetchFortWorthGroups / mergePermitRows).
  *
  * v0.3 adds a McKinney branch (city="mckinney", ArcGIS "Energov Records"
  * layer on McKinney's on-prem server, live-verified 2026-07-15) WITH A
@@ -127,24 +129,9 @@ export const dfwPermits = {
     const pageSize = limit ?? 25;
     const offset = decodeCursor(cursor)?.offset ?? 0;
 
-    const rows = await queryLayer(entry.url, {
-      where,
-      outFields: [
-        "Permit_No", "Permit_Type", "Permit_SubType", "Permit_Category",
-        "B1_SPECIAL_TEXT", "B1_WORK_DESC", "Addr_No", "Direction", "Street_Name",
-        "Street_Suffix", "Street_Suffix_Dir", "Full_Street_Address", "Zip_Code",
-        "Owner_Full_Name", "File_Date", "Current_Status", "Status_Date",
-        "Location_1", "JobValue", "Use_Type", "Specific_Use", "Units", "SqFt",
-      ],
-      resultRecordCount: pageSize + 1,
-      resultOffset: offset,
-      orderByFields: "File_Date DESC",
-      returnGeometry: false,
-    });
-
-    const hasMore = rows.length > pageSize;
-    const page = (hasMore ? rows.slice(0, pageSize) : rows).map(normalize);
-    const nextCursor = hasMore ? encodeCursor(offset + pageSize) : null;
+    const { groups, nextOffset } = await fetchFortWorthGroups(entry.url, where, offset, pageSize);
+    const page = groups.map(mergePermitRows);
+    const nextCursor = nextOffset !== null ? encodeCursor(nextOffset) : null;
 
     const payload = {
       query: { street, addr_no, permit_type, status, since_date },
@@ -162,6 +149,95 @@ export const dfwPermits = {
     };
   },
 };
+
+// --- Fort Worth duplicate collapsing ---------------------------------------
+
+// Upstream joins each permit to its parcels/owners, so a permit spanning N
+// parcels is N rows (verified 2026-12-19: ~5% of rows; one remodel had 21
+// copies, one per lot). Copies are identical except Owner_Full_Name and,
+// rarely, the parcel's address/Location_1 (PM26-11493 sits on both NW and NE
+// 28th St). Sorting Permit_No within File_Date makes copies adjacent, so we
+// page over raw rows and collapse each run. The cursor stays a raw-row offset
+// but always lands on a permit boundary, so a permit never splits across pages.
+const FW_OUT_FIELDS = [
+  "Permit_No", "Permit_Type", "Permit_SubType", "Permit_Category",
+  "B1_SPECIAL_TEXT", "B1_WORK_DESC", "Addr_No", "Direction", "Street_Name",
+  "Street_Suffix", "Street_Suffix_Dir", "Full_Street_Address", "Zip_Code",
+  "Owner_Full_Name", "File_Date", "Current_Status", "Status_Date",
+  "Location_1", "JobValue", "Use_Type", "Specific_Use", "Units", "SqFt",
+];
+const FW_ORDER = "File_Date DESC, Permit_No DESC, ObjectId ASC";
+const FW_MAX_RECORDS = 1000; // layer maxRecordCount
+const FW_MAX_FETCHES = 4;
+const FW_MAX_OWNERS = 5;
+
+/**
+ * Fetch raw rows from `offset` and group adjacent copies of a permit until
+ * pageSize complete permits are in hand. Returns the groups (arrays of raw
+ * rows) and the raw offset the next page starts at (null when exhausted).
+ */
+export async function fetchFortWorthGroups(url, where, offset, pageSize) {
+  // Over-fetch so one request normally covers the page despite copies.
+  const chunk = Math.min(FW_MAX_RECORDS, pageSize * 2 + 10);
+  const groups = []; // { start: raw offset, rows: [...] }
+  let raw = offset;
+  let exhausted = false;
+  for (let i = 0; i < FW_MAX_FETCHES && groups.length <= pageSize && !exhausted; i++) {
+    const rows = await queryLayer(url, {
+      where,
+      outFields: FW_OUT_FIELDS,
+      resultRecordCount: chunk,
+      resultOffset: raw,
+      orderByFields: FW_ORDER,
+      returnGeometry: false,
+    });
+    rows.forEach((r, j) => {
+      const last = groups[groups.length - 1];
+      if (last && r.Permit_No != null && last.rows[0].Permit_No === r.Permit_No) {
+        last.rows.push(r);
+      } else {
+        groups.push({ start: raw + j, rows: [r] });
+      }
+    });
+    raw += rows.length;
+    if (rows.length < chunk) exhausted = true;
+  }
+
+  // A group is complete once the next permit has started (or rows ran out).
+  if (groups.length > pageSize) {
+    return { groups: groups.slice(0, pageSize).map((g) => g.rows), nextOffset: groups[pageSize].start };
+  }
+  if (exhausted) return { groups: groups.map((g) => g.rows), nextOffset: null };
+  // Fetch cap hit (pathological copy counts): drop the possibly-unfinished
+  // last group so it is re-read whole on the next page.
+  const keep = Math.max(1, groups.length - 1);
+  return {
+    groups: groups.slice(0, keep).map((g) => g.rows),
+    nextOffset: keep < groups.length ? groups[keep].start : raw,
+  };
+}
+
+/** Collapse one permit's parcel rows into a single normalized record. */
+export function mergePermitRows(rows) {
+  const all = rows.map(normalize);
+  const r = { ...all[0] };
+  if (all.length === 1) return r;
+
+  const owners = [...new Set(all.map((x) => x.owner).filter(Boolean))];
+  r.owner = owners.length
+    ? owners.slice(0, FW_MAX_OWNERS).join("; ") +
+      (owners.length > FW_MAX_OWNERS ? ` (+${owners.length - FW_MAX_OWNERS} more)` : "")
+    : null;
+  // Fill gaps (e.g. a copy with null Location_1) only from copies at the same
+  // address, so lat/lng and zip never come from a different parcel.
+  const sameAddr = all.filter((x) => x.address === r.address);
+  for (const k of Object.keys(r)) {
+    if (r[k] === null) r[k] = sameAddr.find((x) => x[k] !== null)?.[k] ?? null;
+  }
+  const others = [...new Set(all.map((x) => x.address).filter((a) => a && a !== r.address))];
+  if (others.length) r.other_addresses = others;
+  return r;
+}
 
 // --- Dallas branch (2026-12, Socrata e7gq-4sah) ---------------------------
 
@@ -711,6 +787,7 @@ function resultBlock(r) {
   if (r.status_date) meta.push(`**Status date:** ${r.status_date}`);
   if (meta.length) lines.push(`- ${meta.join("  |  ")}`);
   if (r.address) lines.push(`- **Address:** ${r.address}${r.zip ? ` (${r.zip})` : ""}`);
+  if (r.other_addresses) lines.push(`- **Also at:** ${r.other_addresses.join("; ")}`);
   if (r.owner) lines.push(`- **Owner:** ${r.owner}`);
   if (r.job_value !== null) lines.push(`- **Job value:** $${r.job_value.toLocaleString("en-US")}`);
   if (r.use_type) lines.push(`- **Use:** ${r.use_type}${r.specific_use ? ` / ${r.specific_use}` : ""}`);

@@ -89,6 +89,73 @@ test("dfw_permits: real work description passes through, rendered as quoted bloc
   assert.match(res.content[0].text, /> Demolish detached garage/);
 });
 
+// --- Fort Worth duplicate collapsing (one row per parcel upstream) -------
+
+// Offset-aware mock: slices `rows` by the request's resultOffset /
+// resultRecordCount, and records each decoded query string.
+function mockPermitsPaged(rows, seen = []) {
+  mockAgent
+    .get("https://services5.arcgis.com")
+    .intercept({ path: (p) => p.includes("/CFW_Open_Data_Development_Permits_View/FeatureServer/0/query"), method: "GET" })
+    .reply(200, (opts) => {
+      const q = new URLSearchParams(opts.path.split("?")[1]);
+      seen.push(q);
+      const off = Number(q.get("resultOffset") ?? 0);
+      const n = Number(q.get("resultRecordCount"));
+      return { features: rows.slice(off, off + n).map((attributes) => ({ attributes })) };
+    }, { headers: { "content-type": "application/json" } })
+    .persist();
+  return seen;
+}
+
+const fw = (permit, extra = {}) => ({ ...PERMIT_ATTRS, Permit_No: permit, ...extra });
+
+test("dfw_permits: Fort Worth collapses per-parcel copies of a permit into one result", async () => {
+  const seen = mockPermitsPaged([
+    fw("PM26-10644", { Owner_Full_Name: null, Location_1: null }),
+    fw("PM26-10644", { Owner_Full_Name: "HCPI/UTAH II LLC" }),
+    fw("PM26-10644", { Owner_Full_Name: "HCPI/UTAH II LLC" }),
+    fw("PP26-20577"),
+  ]);
+  const res = await dfwPermits.handler({ street: "Main", limit: 5 });
+  const payload = JSON.parse(res.content[1].text);
+  assert.equal(payload.count, 2);
+  assert.deepEqual(payload.results.map((r) => r.permit_no), ["PM26-10644", "PP26-20577"]);
+  const r = payload.results[0];
+  assert.equal(r.owner, "HCPI/UTAH II LLC"); // null copy doesn't blank it
+  assert.equal(r.lat, 32.7555); // gap filled from a same-address copy
+  assert.equal(r.other_addresses, undefined);
+  assert.equal(payload.nextCursor, null);
+  // Permit_No inside File_Date keeps copies adjacent.
+  assert.equal(seen[0].get("orderByFields"), "File_Date DESC, Permit_No DESC, ObjectId ASC");
+});
+
+test("dfw_permits: Fort Worth merge joins distinct owners and keeps a second parcel address", async () => {
+  mockPermitsPaged([
+    fw("PM26-11493", { Direction: "NW", Street_Name: "28TH", Addr_No: 1901, Owner_Full_Name: "BUXTON, WAYNE H" }),
+    fw("PM26-11493", { Direction: "NE", Street_Name: "28TH", Addr_No: 1901, Owner_Full_Name: "EAN HOLDINGS LLC", Zip_Code: 76106 }),
+  ]);
+  const res = await dfwPermits.handler({ street: "28th", limit: 5 });
+  const r = JSON.parse(res.content[1].text).results[0];
+  assert.equal(r.address, "1901 NW 28TH ST");
+  assert.deepEqual(r.other_addresses, ["1901 NE 28TH ST"]);
+  assert.equal(r.zip, 76102); // zip stays with the primary address
+  assert.equal(r.owner, "BUXTON, WAYNE H; EAN HOLDINGS LLC");
+  assert.match(res.content[0].text, /\*\*Also at:\*\* 1901 NE 28TH ST/);
+});
+
+test("dfw_permits: Fort Worth paging never splits a permit's copies across pages", async () => {
+  const rows = [fw("A"), fw("A"), fw("B"), fw("C"), fw("C"), fw("D")];
+  mockPermitsPaged(rows);
+  const p1 = JSON.parse((await dfwPermits.handler({ street: "Main", limit: 2 })).content[1].text);
+  assert.deepEqual(p1.results.map((r) => r.permit_no), ["A", "B"]);
+  assert.ok(p1.nextCursor);
+  const p2 = JSON.parse((await dfwPermits.handler({ street: "Main", limit: 2, cursor: p1.nextCursor })).content[1].text);
+  assert.equal(p2.offset, 3); // raw offset of C's first copy
+  assert.deepEqual(p2.results.map((r) => r.permit_no), ["C", "D"]);
+  assert.equal(p2.nextCursor, null);
+});
+
 // --- Dallas branch (Socrata e7gq-4sah) ---------------------------------
 
 const DALLAS_ROW = {
