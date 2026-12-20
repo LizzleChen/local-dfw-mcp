@@ -153,23 +153,32 @@ export const dfwPermits = {
 // --- Fort Worth duplicate collapsing ---------------------------------------
 
 // Upstream joins each permit to its parcels/owners, so a permit spanning N
-// parcels is N rows (verified 2026-12-19: ~5% of rows; one remodel had 21
-// copies, one per lot). Copies are identical except Owner_Full_Name and,
-// rarely, the parcel's address/Location_1 (PM26-11493 sits on both NW and NE
-// 28th St). Sorting Permit_No within File_Date makes copies adjacent, so we
-// page over raw rows and collapse each run. The cursor stays a raw-row offset
-// but always lands on a permit boundary, so a permit never splits across pages.
+// parcels is N rows (verified 2026-12-19: ~5% of rows; one umbrella permit had
+// 39 copies, one per lot). Copies mostly differ in Owner_Full_Name and the
+// parcel's address/Location_1 (PM26-11493 sits on both NW and NE 28th St),
+// but some copies are stale snapshots: an older row still says "Pending" with
+// no owner while its twin says "Issued" (PB26-14548) -- so the newest copy
+// (latest Status_Date) supplies the record's fields.
+//
+// Copies are made adjacent by sorting Permit_No within the File_Date *day*:
+// File_Date itself carries stray milliseconds on some copies (PE26-11975:
+// ...000233 vs ...000000), which on a plain File_Date sort put them 58 rows
+// apart. We page over raw rows and collapse each run; the cursor stays a
+// raw-row offset but always lands on a permit boundary, so a permit never
+// splits across pages.
 const FW_OUT_FIELDS = [
   "Permit_No", "Permit_Type", "Permit_SubType", "Permit_Category",
   "B1_SPECIAL_TEXT", "B1_WORK_DESC", "Addr_No", "Direction", "Street_Name",
   "Street_Suffix", "Street_Suffix_Dir", "Full_Street_Address", "Zip_Code",
   "Owner_Full_Name", "File_Date", "Current_Status", "Status_Date",
   "Location_1", "JobValue", "Use_Type", "Specific_Use", "Units", "SqFt",
+  "ObjectId",
 ];
-const FW_ORDER = "File_Date DESC, Permit_No DESC, ObjectId ASC";
+const FW_ORDER = "CAST(File_Date AS DATE) DESC, Permit_No DESC, ObjectId ASC";
 const FW_MAX_RECORDS = 1000; // layer maxRecordCount
 const FW_MAX_FETCHES = 4;
 const FW_MAX_OWNERS = 5;
+const FW_MAX_ALSO_AT = 5; // text rendering only; JSON keeps the full list
 
 /**
  * Fetch raw rows from `offset` and group adjacent copies of a permit until
@@ -219,9 +228,12 @@ export async function fetchFortWorthGroups(url, where, offset, pageSize) {
 
 /** Collapse one permit's parcel rows into a single normalized record. */
 export function mergePermitRows(rows) {
-  const all = rows.map(normalize);
+  if (rows.length === 1) return normalize(rows[0]);
+  // Newest copy first: latest Status_Date, then highest ObjectId.
+  const ordered = [...rows].sort((a, b) =>
+    (b.Status_Date ?? 0) - (a.Status_Date ?? 0) || (b.ObjectId ?? 0) - (a.ObjectId ?? 0));
+  const all = ordered.map(normalize);
   const r = { ...all[0] };
-  if (all.length === 1) return r;
 
   const owners = [...new Set(all.map((x) => x.owner).filter(Boolean))];
   r.owner = owners.length
@@ -234,7 +246,14 @@ export function mergePermitRows(rows) {
   for (const k of Object.keys(r)) {
     if (r[k] === null) r[k] = sameAddr.find((x) => x[k] !== null)?.[k] ?? null;
   }
-  const others = [...new Set(all.map((x) => x.address).filter((a) => a && a !== r.address))];
+  // Copies spell the same parcel inconsistently ("900 Heritage Trace" vs
+  // "900 HERITAGE TRACE"), so compare addresses case/space-insensitively.
+  const addrKey = (a) => a.toUpperCase().replace(/\s+/g, " ").trim();
+  const seenAddr = new Set(r.address ? [addrKey(r.address)] : []);
+  const others = [];
+  for (const { address: a } of all) {
+    if (a && !seenAddr.has(addrKey(a))) { seenAddr.add(addrKey(a)); others.push(a); }
+  }
   if (others.length) r.other_addresses = others;
   return r;
 }
@@ -738,8 +757,10 @@ function parseJobValue(v) {
 // Componentized address -> a display string, for humans only (never used for
 // matching -- Fort Worth publishes no single situs field to match against).
 function buildAddress(a) {
+  // Components can carry stray whitespace ("WILDCAT WAY N ").
   const parts = [a.Addr_No, a.Direction, a.Street_Name, a.Street_Suffix, a.Street_Suffix_Dir]
-    .filter((v) => v !== null && v !== undefined && v !== "");
+    .map((v) => (v === null || v === undefined ? "" : String(v).trim()))
+    .filter((v) => v !== "");
   if (parts.length) return parts.join(" ");
   return orNull(a.Full_Street_Address);
 }
@@ -787,7 +808,11 @@ function resultBlock(r) {
   if (r.status_date) meta.push(`**Status date:** ${r.status_date}`);
   if (meta.length) lines.push(`- ${meta.join("  |  ")}`);
   if (r.address) lines.push(`- **Address:** ${r.address}${r.zip ? ` (${r.zip})` : ""}`);
-  if (r.other_addresses) lines.push(`- **Also at:** ${r.other_addresses.join("; ")}`);
+  if (r.other_addresses) {
+    const shown = r.other_addresses.slice(0, FW_MAX_ALSO_AT).join("; ");
+    const more = r.other_addresses.length - FW_MAX_ALSO_AT;
+    lines.push(`- **Also at:** ${shown}${more > 0 ? ` (+${more} more)` : ""}`);
+  }
   if (r.owner) lines.push(`- **Owner:** ${r.owner}`);
   if (r.job_value !== null) lines.push(`- **Job value:** $${r.job_value.toLocaleString("en-US")}`);
   if (r.use_type) lines.push(`- **Use:** ${r.use_type}${r.specific_use ? ` / ${r.specific_use}` : ""}`);

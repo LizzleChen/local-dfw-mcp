@@ -127,7 +127,8 @@ test("dfw_permits: Fort Worth collapses per-parcel copies of a permit into one r
   assert.equal(r.other_addresses, undefined);
   assert.equal(payload.nextCursor, null);
   // Permit_No inside File_Date keeps copies adjacent.
-  assert.equal(seen[0].get("orderByFields"), "File_Date DESC, Permit_No DESC, ObjectId ASC");
+  // Day-level sort: File_Date carries stray milliseconds on some copies.
+  assert.equal(seen[0].get("orderByFields"), "CAST(File_Date AS DATE) DESC, Permit_No DESC, ObjectId ASC");
 });
 
 test("dfw_permits: Fort Worth merge joins distinct owners and keeps a second parcel address", async () => {
@@ -142,6 +143,36 @@ test("dfw_permits: Fort Worth merge joins distinct owners and keeps a second par
   assert.equal(r.zip, 76102); // zip stays with the primary address
   assert.equal(r.owner, "BUXTON, WAYNE H; EAN HOLDINGS LLC");
   assert.match(res.content[0].text, /\*\*Also at:\*\* 1901 NE 28TH ST/);
+});
+
+test("dfw_permits: Fort Worth merge takes status from the newest copy, not a stale snapshot", async () => {
+  mockPermitsPaged([
+    fw("PB26-14548", { ObjectId: 424869, Current_Status: "Pending", Status_Date: 1793260320000, Owner_Full_Name: null, SqFt: null }),
+    fw("PB26-14548", { ObjectId: 424870, Current_Status: "Issued", Status_Date: 1793577600000, Owner_Full_Name: "THOMAS-BELL, DEBRA" }),
+  ]);
+  const r = JSON.parse((await dfwPermits.handler({ street: "Main", limit: 5 })).content[1].text).results[0];
+  assert.equal(r.status, "Issued");
+  assert.equal(r.status_date, "2026-11-02");
+  assert.equal(r.owner, "THOMAS-BELL, DEBRA");
+});
+
+test("dfw_permits: Fort Worth treats case/whitespace variants of an address as the same parcel", async () => {
+  mockPermitsPaged([
+    fw("PB26-15719", { Addr_No: 900, Street_Name: "HERITAGE TRACE", Street_Suffix: "PKWY" }),
+    fw("PB26-15719", { Addr_No: 900, Street_Name: "Heritage Trace ", Street_Suffix: "PKWY" }),
+    fw("PB26-15719", { Addr_No: 1200, Street_Name: "HERITAGE TRACE", Street_Suffix: "PKWY" }),
+  ]);
+  const r = JSON.parse((await dfwPermits.handler({ street: "Heritage", limit: 5 })).content[1].text).results[0];
+  assert.equal(r.address, "900 HERITAGE TRACE PKWY");
+  assert.deepEqual(r.other_addresses, ["1200 HERITAGE TRACE PKWY"]);
+});
+
+test("dfw_permits: Fort Worth caps the rendered 'Also at' list but keeps every address in JSON", async () => {
+  mockPermitsPaged(Array.from({ length: 9 }, (_, i) => fw("PE26-13095", { Addr_No: 12600 + i, Street_Name: "WILDCAT WAY", Street_Suffix: null })));
+  const res = await dfwPermits.handler({ street: "Wildcat", limit: 5 });
+  const r = JSON.parse(res.content[1].text).results[0];
+  assert.equal(r.other_addresses.length, 8);
+  assert.match(res.content[0].text, /\*\*Also at:\*\* [^\n]*\(\+3 more\)/);
 });
 
 test("dfw_permits: Fort Worth paging never splits a permit's copies across pages", async () => {
