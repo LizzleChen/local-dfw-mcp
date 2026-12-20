@@ -4,6 +4,12 @@ Assembled from the per-version files in [`changelog/`](changelog/), which
 carry the full "why" behind each release (dead upstream datasets, frozen
 city pipelines, source-selection rationale). Newest first.
 
+## [v0.2.6](changelog/v0.2.6.md) — 2026-12-19
+
+Dallas building permits in `dfw_permits` (the city's feed revived), Dallas
+closures read from live ArcGIS layers plus traffic control permits, and
+Fort Worth permits merge the per-parcel copies upstream repeats.
+
 ## [v0.2.5](changelog/v0.2.5.md) — 2026-12-19
 
 Maintenance release from a freshness sweep: `dfw_appraisal` labels values
