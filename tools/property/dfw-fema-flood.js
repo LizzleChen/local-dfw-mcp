@@ -4,8 +4,9 @@ import { ATTRIBUTION_TAG, withAttributionTag } from "../../lib/attribution.js";
 import { errorResult, noMatchResult } from "../../lib/register.js";
 
 /**
- * Adapted from local-austin-mcp's fema-flood.js tool (Apache-2.0). Logic is
- * unchanged (FEMA NFHL is national); only the example address is DFW.
+ * Adapted from local-austin-mcp's fema-flood.js tool (Apache-2.0). The handler
+ * is unchanged (FEMA NFHL is national); only the example address is DFW. The
+ * Zone X interpretation differs from upstream -- see lib/fema-flood.js.
  */
 export const dfwFemaFlood = {
   name: "dfw_fema_flood",
