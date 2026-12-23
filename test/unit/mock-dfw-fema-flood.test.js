@@ -94,3 +94,10 @@ test("dfw_fema_flood: a blank SFHA flag on Zone X reads as outside the SFHA", as
   const { zone } = await zoneX("AREA OF MINIMAL FLOOD HAZARD", null);
   assert.equal(zone.in_sfha, false);
 });
+
+for (const flood_zone of ["AO", "AH"]) {
+  test(`dfw_fema_flood: Zone ${flood_zone} is described as shallow flooding`, async () => {
+    const { zone } = await lookup({ FLD_ZONE: flood_zone, ZONE_SUBTY: null, SFHA_TF: "T" });
+    assert.match(zone.interpretation, /shallow flooding.*REQUIRE flood insurance/);
+  });
+}
