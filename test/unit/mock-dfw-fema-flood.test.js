@@ -83,3 +83,14 @@ test("dfw_fema_flood: Zone AE still requires insurance", async () => {
   assert.equal(zone.in_sfha, true);
   assert.match(zone.interpretation, /HIGH RISK.*REQUIRE flood insurance/);
 });
+
+test("dfw_fema_flood: a blank SFHA flag on Zone AE still reads as in the SFHA", async () => {
+  const { text, zone } = await lookup({ FLD_ZONE: "AE", ZONE_SUBTY: null, SFHA_TF: null });
+  assert.equal(zone.in_sfha, true);
+  assert.match(text, /In Special Flood Hazard Area:\*\* YES/);
+});
+
+test("dfw_fema_flood: a blank SFHA flag on Zone X reads as outside the SFHA", async () => {
+  const { zone } = await zoneX("AREA OF MINIMAL FLOOD HAZARD", null);
+  assert.equal(zone.in_sfha, false);
+});
