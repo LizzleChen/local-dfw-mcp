@@ -4,6 +4,12 @@ Assembled from the per-version files in [`changelog/`](changelog/), which
 carry the full "why" behind each release (dead upstream datasets, frozen
 city pipelines, source-selection rationale). Newest first.
 
+## [v0.2.7](changelog/v0.2.7.md) — 2026-12-22
+
+`dfw_fema_flood` fix: Zone X summaries follow FEMA's subtype, so 0.2%
+annual-chance and levee-protected areas are no longer described as minimal
+flood hazard. Also corrects blank SFHA flags and the AO/AH wording.
+
 ## [v0.2.6](changelog/v0.2.6.md) — 2026-12-19
 
 Dallas building permits in `dfw_permits` (the city's feed revived), Dallas
